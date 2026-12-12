@@ -139,6 +139,15 @@ class TaskStateManager:
                 content_chars=len(content),
                 elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
             )
+            state = self.state
+            if state is not None:
+                trace.state_updated(
+                    objective=state.objective,
+                    current_subtask=state.current_subtask,
+                    constraints=list(state.constraints),
+                    decision=str(update["decision"]),
+                    confidence=float(update["confidence"]),
+                )
         return self.state  # type: ignore[return-value]
 
     def _apply_update(self, update: Any, user_message: str) -> None:

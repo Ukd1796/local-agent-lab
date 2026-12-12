@@ -132,17 +132,6 @@ class Runtime:
             stage="answer_generation",
             message_count=len(messages),
             tool_names=[item.name for item in (tools or [])],
-            tool_definitions=[
-                {
-                    "type": "function",
-                    "function": {
-                        "name": item.name,
-                        "description": item.description,
-                        "parameters": item.parameters,
-                    },
-                }
-                for item in (tools or [])
-            ],
             context_chars=sum(len(str(item.get("content", ""))) for item in messages),
         )
         started = time.perf_counter()

@@ -145,12 +145,22 @@ class RunTrace:
     def start(self, *, prompt_chars: int) -> TraceEvent:
         return self.emit(TraceEventKind.RUN_STARTED, prompt_chars=prompt_chars)
 
-    def state_updated(self, *, objective_chars: int, subtask_chars: int, constraint_count: int) -> TraceEvent:
+    def state_updated(
+        self,
+        *,
+        objective: str,
+        current_subtask: str,
+        constraints: list[str],
+        decision: str,
+        confidence: float,
+    ) -> TraceEvent:
         return self.emit(
             TraceEventKind.STATE_UPDATED,
-            objective_chars=objective_chars,
-            subtask_chars=subtask_chars,
-            constraint_count=constraint_count,
+            objective=objective,
+            current_subtask=current_subtask,
+            constraints=constraints,
+            decision=decision,
+            confidence=confidence,
         )
 
     def model_request(self, *, stage: str, message_count: int, context_chars: int, **metadata: Any) -> TraceEvent:

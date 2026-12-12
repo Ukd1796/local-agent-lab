@@ -34,7 +34,7 @@ def load_settings() -> Settings:
         raise ValueError(f"WORKSPACE_ROOT must point to an existing directory: {workspace_root}")
 
     try:
-        iterations = int(os.getenv("MAX_TOOL_ITERATIONS", os.getenv("MAX_RESEARCH_ITERATIONS", "5")))
+        iterations = int(os.getenv("MAX_TOOL_ITERATIONS", os.getenv("MAX_RESEARCH_ITERATIONS", "10")))
     except ValueError as exc:
         raise ValueError("MAX_TOOL_ITERATIONS must be an integer") from exc
     if not 1 <= iterations <= 20:
