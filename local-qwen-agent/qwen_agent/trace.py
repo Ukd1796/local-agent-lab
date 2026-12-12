@@ -124,6 +124,8 @@ class RunTrace:
     run_id: str = field(default_factory=lambda: uuid4().hex)
     started_at: str = field(default_factory=lambda: _utc_now())
     finished_at: str | None = None
+    user_prompt: str | None = None
+    assistant_response: str | None = None
     events: list[TraceEvent] = field(default_factory=list)
 
     _SENSITIVE_ARGUMENTS: ClassVar[set[str]] = {
@@ -208,7 +210,13 @@ class RunTrace:
             arguments=self._safe_arguments("arguments", arguments),
         )
 
-    def record_tool_result(self, tool: str, result: str) -> ToolEvidenceRecord | None:
+    def record_tool_result(
+        self,
+        tool: str,
+        result: str,
+        *,
+        model_result_truncated: bool = False,
+    ) -> ToolEvidenceRecord | None:
         """Record a tool result and extract recognized workspace evidence."""
         try:
             payload: Any = json.loads(result)
@@ -220,6 +228,7 @@ class RunTrace:
             tool=tool,
             success=success,
             result_chars=len(result),
+            model_result_truncated=model_result_truncated,
         )
         next_id = sum(event.kind == TraceEventKind.TOOL_EVIDENCE for event in self.events) + 1
         record = ToolEvidenceRecord.from_tool_result(f"E{next_id}", tool, result)

@@ -103,6 +103,16 @@ class Runtime:
         encoded = json.dumps(fallback, ensure_ascii=False)
         return encoded if len(encoded) <= limit else json.dumps({"truncated": True})
 
+    @staticmethod
+    def _is_truncated_tool_result(result: str) -> bool:
+        try:
+            payload = json.loads(result)
+        except (TypeError, json.JSONDecodeError):
+            return False
+        return isinstance(payload, dict) and bool(
+            payload.get("content_truncated") or payload.get("truncated")
+        )
+
     async def _stream_chat(
         self,
         trace: RunTrace,
@@ -122,6 +132,17 @@ class Runtime:
             stage="answer_generation",
             message_count=len(messages),
             tool_names=[item.name for item in (tools or [])],
+            tool_definitions=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": item.name,
+                        "description": item.description,
+                        "parameters": item.parameters,
+                    },
+                }
+                for item in (tools or [])
+            ],
             context_chars=sum(len(str(item.get("content", ""))) for item in messages),
         )
         started = time.perf_counter()
@@ -192,26 +213,40 @@ class Runtime:
                 result = await self.tools.dispatch(name, arguments)
                 called_tools.append(name)
                 tool_results.append(result)
-                trace.record_tool_result(name, result)
+                model_result = self._tool_result_for_model(result)
+                result_truncated = self._is_truncated_tool_result(model_result)
+                trace.record_tool_result(name, result, model_result_truncated=result_truncated)
                 if on_tool_result:
                     on_tool_result(name, arguments, result)
                 tool_message = {
                     "role": "tool",
                     "tool_name": name,
-                    "content": self._tool_result_for_model(result),
+                    "content": model_result,
                 }
                 messages.append(tool_message)
                 current_turn.append(tool_message)
+                if result_truncated:
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            f"The {name} tool returned a successful but truncated result; this is not an error. "
+                            "Continue gathering the missing information with another appropriate tool call. "
+                            "For read_file, use narrower, non-overlapping line ranges and keep reading until "
+                            "you have enough source to answer. Do not ask the user to perform this follow-up."
+                        ),
+                    })
                 logger.info("[TOOL] %s completed", name)
                 if on_event:
                     on_event("tool_end", name)
 
         final_instruction = {
-            "role": "user",
-            "content": "The tool-call limit has been reached. Answer now using the tool results already provided.",
+            "role": "system",
+            "content": (
+                "The tool-call limit has been reached. Answer now using the tool results already provided. "
+                "If a result was truncated, clearly limit claims to the inspected portion and disclose that limitation."
+            ),
         }
         messages.append(final_instruction)
-        current_turn.append(final_instruction)
         final_message_index = len(messages) - 1
         content, _ = await self._stream_chat(
             trace, messages, tools=None, on_event=on_event,

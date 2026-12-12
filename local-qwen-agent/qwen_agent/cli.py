@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
 
 import httpx
 from ollama import ResponseError
@@ -11,7 +15,22 @@ from ollama import ResponseError
 from .agent import Agent
 from .config import Settings, load_settings
 from .models import LocalOllama
+from .trace import RunTrace
 from .tools import ToolDispatcher
+
+
+TRACE_DIR = Path(__file__).resolve().parents[1] / "traces"
+
+
+def _write_session_trace(path: Path, session_data: dict[str, object]) -> None:
+    """Atomically update the session JSON after a completed interaction."""
+    TRACE_DIR.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_suffix(".json.tmp")
+    temporary_path.write_text(
+        json.dumps(session_data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary_path.replace(path)
 
 
 def _terminal_event(state: dict[str, str | None], event: str, text: str) -> None:
@@ -68,6 +87,17 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
     print("Type /reset to clear it.\n")
     print("Type /context to show the latest Ollama context usage.\n")
 
+    session_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    session_id = uuid4().hex
+    session_filename_time = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+    session_trace_path = TRACE_DIR / f"session_{session_filename_time}_{session_id}.json"
+    session_trace: dict[str, object] = {
+        "session_id": session_id,
+        "started_at": session_started_at,
+        "model_name": settings.ollama_model,
+        "turns": [],
+    }
+
     while True:
         try:
             prompt = await asyncio.to_thread(input, "You: ")
@@ -91,7 +121,7 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
             continue
         stream_state: dict[str, str | None] = {"channel": None}
         try:
-            await agent.ask(
+            turn = await agent.ask(
                 prompt,
                 on_event=lambda event, text: _terminal_event(stream_state, event, text),
             )
@@ -100,6 +130,16 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
                 print()
             print(f"Agent error: {exc}")
             continue
+        if turn.trace is not None:
+            try:
+                turns = session_trace["turns"]
+                assert isinstance(turns, list)
+                turns.append(turn.trace.to_dict())
+                await asyncio.to_thread(_write_session_trace, session_trace_path, session_trace)
+                print(f"[trace] Updated session trace: {session_trace_path}")
+            except OSError as exc:
+                logging.exception("Could not save interaction trace")
+                print(f"[trace] Could not save interaction: {exc}")
         print("\n")
 
 
