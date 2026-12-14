@@ -17,4 +17,4 @@ dependencies = [
 qwen-agent = "qwen_agent.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["qwen_agent*"]
+include = ["qwen_agent*", "agent_evaluator*"]

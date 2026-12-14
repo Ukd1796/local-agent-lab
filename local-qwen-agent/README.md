@@ -72,6 +72,26 @@ Search results are tracked as candidate sources and snippets; they are not marke
 
 The interactive CLI saves one JSON file per CLI session in `traces/`. It adds each completed prompt/answer turn to that file, including events and recognized workspace evidence, and updates the file after every answer. The agent continues with its normal conversation history. Trace files are local artifacts and are ignored by Git.
 
+## Task specifications
+
+`qwen_agent.task_spec.TaskSpec` describes a task independently of the agent, its execution trace, and any evaluator. Its `evaluation_config` is an open, JSON-compatible dictionary for task-specific criteria; it contains data only, not evaluation logic. Example specs for code modification, debugging, and code understanding are in `examples/task_specs.py` and can be printed with `.venv/bin/python -m examples.task_specs`.
+
+## Standalone evaluation
+
+The top-level `agent_evaluator` package evaluates saved traces without importing or starting the agent runtime. Call `evaluate(task, trace, environment)` directly, or use the JSON loaders and example CLI:
+
+```bash
+.venv/bin/python -m examples.evaluate_trace traces/session_<id>.json --turn 1 --example code-understanding
+```
+
+The final environment is supplied by the caller as a `FinalEnvironment` or JSON snapshot. It can provide modified files, final file contents, test results, and deterministic behavior results. The evaluator never runs configured test commands itself. V1 deterministically evaluates configured tests, file changes, behavior results, required source evidence, tool availability/argument shape, explicit forbidden tools, recovery signals, and trace metrics. Semantic trajectory progress can use the provider-neutral `LLMJudge` interface; without an injected judge it is reported as not evaluated. The former Claim Evaluator is not included. Metrics the trace does not record, such as tool latency and completion-token counts, remain `null`; tool failure details are limited to the success flag recorded in the trace.
+
+Run deterministic evaluator tests with:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_evaluator.py' -v
+```
+
 ## Examples and checks
 
 Call Tavily directly without starting Ollama or the agent:
