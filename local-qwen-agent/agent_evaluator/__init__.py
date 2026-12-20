@@ -13,6 +13,7 @@ from .models import (
     RuntimeMetrics,
     TestExecution,
 )
+from .openai_judge import OpenAIJudge
 
 __all__ = [
     "CheckResult",
@@ -22,6 +23,7 @@ __all__ = [
     "JudgeAssessment",
     "JudgeRequest",
     "LLMJudge",
+    "OpenAIJudge",
     "RuntimeMetrics",
     "TestExecution",
     "evaluate",
