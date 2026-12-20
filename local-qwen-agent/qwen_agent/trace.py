@@ -153,6 +153,7 @@ class RunTrace:
         constraints: list[str],
         decision: str,
         confidence: float,
+        decision_source: str = "model",
     ) -> TraceEvent:
         return self.emit(
             TraceEventKind.STATE_UPDATED,
@@ -161,6 +162,7 @@ class RunTrace:
             constraints=constraints,
             decision=decision,
             confidence=confidence,
+            decision_source=decision_source,
         )
 
     def model_request(self, *, stage: str, message_count: int, context_chars: int, **metadata: Any) -> TraceEvent:

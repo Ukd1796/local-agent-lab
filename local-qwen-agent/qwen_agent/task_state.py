@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
@@ -84,7 +85,7 @@ class TaskStateManager:
         recent_context: list[dict[str, str]] | None = None,
         trace: RunTrace | None = None,
     ) -> TaskState:
-        """Classify the new turn and apply only confident state transitions."""
+        """Initialize the first objective, then classify later state transitions."""
         messages = [
             {"role": "system", "content": UPDATE_SYSTEM_PROMPT},
             self.state_message(),
@@ -97,6 +98,7 @@ class TaskStateManager:
                 stage="task_state",
                 message_count=len(messages),
                 context_chars=sum(len(message["content"]) for message in messages),
+                think=False,
             )
         try:
             if self.before_call:
@@ -112,17 +114,56 @@ class TaskStateManager:
             raise TaskStateUpdateError("Task-state model request failed.") from exc
 
         content = getattr(getattr(response, "message", None), "content", "") or ""
+        update: Any = None
+        had_state = self.state is not None
         try:
             update = json.loads(content)
             self._apply_update(update, user_message)
         except (json.JSONDecodeError, TypeError, ValueError, KeyError) as exc:
-            logger.debug("[TASK] Invalid state update: %s", exc)
+            candidate = update if isinstance(update, dict) else {}
+            raw_confidence = candidate.get("confidence")
+            candidate_confidence = None
+            if isinstance(raw_confidence, (int, float)) and not isinstance(raw_confidence, bool):
+                try:
+                    numeric_confidence = float(raw_confidence)
+                    if math.isfinite(numeric_confidence):
+                        candidate_confidence = numeric_confidence
+                except (OverflowError, ValueError):
+                    pass
+            candidate_decision = candidate.get("decision")
+            decision_label = candidate_decision[:80] if isinstance(candidate_decision, str) else None
+            candidate_objective = candidate.get("objective_update")
+            candidate_subtask = candidate.get("current_subtask")
+            raw_constraints = candidate.get("constraints")
+            constraint_count = len(raw_constraints) if isinstance(raw_constraints, list) else None
+            logger.debug(
+                "[TASK] Invalid state update: %s "
+                "(decision=%r, confidence=%r, threshold=%.2f, objective_present=%s)",
+                exc,
+                decision_label,
+                candidate_confidence,
+                CONFIDENCE_THRESHOLD,
+                bool(candidate_objective.strip()) if isinstance(candidate_objective, str) else False,
+            )
             if trace:
                 trace.model_response(
                     stage="task_state",
                     error_type=type(exc).__name__,
                     content_chars=len(content),
                     elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+                    validation_reason=str(exc),
+                    confidence_threshold=CONFIDENCE_THRESHOLD,
+                    candidate_decision=decision_label,
+                    candidate_confidence=candidate_confidence,
+                    objective_present=(
+                        bool(candidate_objective.strip())
+                        if isinstance(candidate_objective, str) else False
+                    ),
+                    current_subtask_present=(
+                        bool(candidate_subtask.strip())
+                        if isinstance(candidate_subtask, str) else False
+                    ),
+                    constraints_count=constraint_count,
                 )
             raise TaskStateUpdateError(TASK_STATE_ERROR_MESSAGE) from exc
         if trace:
@@ -130,6 +171,9 @@ class TaskStateManager:
                 stage="task_state",
                 content_chars=len(content),
                 elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+                candidate_decision=str(update["decision"]),
+                candidate_confidence=float(update["confidence"]),
+                confidence_threshold=CONFIDENCE_THRESHOLD,
             )
             state = self.state
             if state is not None:
@@ -137,8 +181,9 @@ class TaskStateManager:
                     objective=state.objective,
                     current_subtask=state.current_subtask,
                     constraints=list(state.constraints),
-                    decision=str(update["decision"]),
-                    confidence=float(update["confidence"]),
+                    decision=str(update["decision"]) if had_state else "start",
+                    confidence=float(update["confidence"]) if had_state else 1.0,
+                    decision_source="model" if had_state else "deterministic_initialization",
                 )
         return self.state  # type: ignore[return-value]
 
@@ -155,15 +200,17 @@ class TaskStateManager:
         constraints = self._string_list(update["constraints"])
         subtask = str(update["current_subtask"]).strip()
         if self.state is None:
-            objective = str(update.get("objective_update", "")).strip()
-            if decision == "start" and confidence >= CONFIDENCE_THRESHOLD and objective:
-                self.state = TaskState(
-                    objective=objective,
-                    current_subtask=subtask or user_message,
-                    constraints=constraints,
-                )
-            else:
-                raise ValueError("first task-state update must confidently start an objective")
+            # A first user turn cannot continue an existing objective. Treat the
+            # transition as a start even if the classifier says "continue" or
+            # "uncertain"; the model's candidate remains visible in the trace.
+            objective = str(update.get("objective_update", "")).strip() or user_message.strip()
+            if not objective:
+                raise ValueError("first user message must contain an objective")
+            self.state = TaskState(
+                objective=objective,
+                current_subtask=subtask or user_message,
+                constraints=constraints,
+            )
             return
 
         if decision == "uncertain" or confidence < CONFIDENCE_THRESHOLD:

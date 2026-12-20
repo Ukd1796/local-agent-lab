@@ -25,6 +25,19 @@ class Settings:
     max_context_chars: int
     max_tool_result_chars: int
     verbose: bool
+    ollama_think: bool = True
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean (true/false, yes/no, on/off, or 1/0)")
 
 
 def load_settings() -> Settings:
@@ -59,6 +72,8 @@ def load_settings() -> Settings:
     except ZoneInfoNotFoundError as exc:
         raise ValueError(f"USER_TIMEZONE must be a valid IANA timezone: {timezone}") from exc
 
+    ollama_think = _env_bool("OLLAMA_THINK", True)
+
     return Settings(
         workspace_root=workspace_root,
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:8b"),
@@ -69,4 +84,5 @@ def load_settings() -> Settings:
         max_context_chars=context_chars,
         max_tool_result_chars=tool_result_chars,
         verbose=os.getenv("VERBOSE", "false").lower() in {"1", "true", "yes", "on"},
+        ollama_think=ollama_think,
     )

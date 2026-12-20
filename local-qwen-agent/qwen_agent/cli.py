@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import argparse
 import json
 import logging
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -144,14 +146,25 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the local Qwen agent.")
+    parser.add_argument(
+        "--think",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable or disable Ollama thinking output for answer generation (overrides OLLAMA_THINK).",
+    )
+    args = parser.parse_args()
     try:
         settings = load_settings()
     except ValueError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
+    if args.think is not None:
+        settings = replace(settings, ollama_think=args.think)
     logging.basicConfig(
         level=logging.DEBUG if settings.verbose else logging.INFO,
         format="%(message)s",
     )
+    print(f"Ollama thinking: {'enabled' if settings.ollama_think else 'disabled'}")
     print(f"Workspace access request: {settings.workspace_root}")
     print("If granted, the agent can list, read, search, create, and edit files in this workspace.")
     print("It will only make file changes when you ask it to change something.")

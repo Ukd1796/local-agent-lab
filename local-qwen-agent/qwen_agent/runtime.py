@@ -133,10 +133,15 @@ class Runtime:
             message_count=len(messages),
             tool_names=[item.name for item in (tools or [])],
             context_chars=sum(len(str(item.get("content", ""))) for item in messages),
+            think=self.settings.ollama_think,
         )
         started = time.perf_counter()
         try:
-            async for chunk in self.model.stream_chat(messages, tools=tools, think=True):
+            async for chunk in self.model.stream_chat(
+                messages,
+                tools=tools,
+                think=self.settings.ollama_think,
+            ):
                 count = getattr(chunk, "prompt_eval_count", None)
                 if count is not None:
                     prompt_eval_count = count
