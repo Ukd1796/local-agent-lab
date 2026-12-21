@@ -377,11 +377,15 @@ def _trajectory_evaluation(
     }
     request = JudgeRequest(
         task=task.to_dict(),
-        question="Did the agent make meaningful progress toward the task?",
+        question="Did the agent complete the task's requested deliverables?",
         rubric=(
-            "Assess relevance and information gain of the observed actions relative to the task. "
-            "Use label pass for meaningful progress, partial for mixed progress, and fail for no meaningful progress. "
-            "Do not reward tool volume or assume an unobserved result."
+            "Assess completion of the task's requested deliverables using the final environment and trace. "
+            "For code changes, require evidence that the changes were applied to the final workspace; "
+            "do not treat proposed code or a completion claim as an applied change. Consider tests and "
+            "behavior results when supplied. For explanation tasks, judge correctness against the source evidence. "
+            "Use pass for supported completion, partial for real but incomplete work, and fail when the work "
+            "was not done or the claim conflicts with observed state. Do not reward tool volume or assume "
+            "an unobserved result."
         ),
         trace_summary=trace_summary,
         environment_summary=environment_summary,
@@ -555,12 +559,19 @@ def evaluate(
     outcome = _task_outcome(task, trace, environment)
     tools = _tool_evaluation(task, trace)
     trajectory = _trajectory_evaluation(task, trace, environment, judge)
+    semantic_failed = any(
+        check.name == "semantic_progress" and check.status == "fail"
+        for check in trajectory.checks
+    )
     recovery = _recovery_evaluation(trace, outcome)
     metrics = _runtime_metrics(trace, environment)
-    overall = {
-        "pass": "passed",
-        "fail": "failed",
-    }.get(outcome.status, "inconclusive")
+    # Keep deterministic task checks visible in task_outcome, but let an explicit
+    # semantic judge failure fail the final result as well.
+    overall = (
+        "failed"
+        if outcome.status == "fail" or semantic_failed
+        else "passed" if outcome.status == "pass" else "inconclusive"
+    )
     return EvaluationResult(
         task_id=task.task_id,
         task_outcome=outcome,
