@@ -1,0 +1,429 @@
+"""Run the first five dataset tasks sequentially against local Ollama models.
+
+Each model gets its own temporary clean snapshot of the repository HEAD commit
+captured when the experiment starts. Changes carry forward between tasks for
+that model; the other model gets an independent copy. Only per-task traces and
+evaluation reports persist.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+AGENT_PROJECT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = AGENT_PROJECT.parent
+DATASET_PATH = REPOSITORY_ROOT / "swe_task_dataset.json"
+sys.path.insert(0, str(AGENT_PROJECT))
+
+from agent_evaluator import FinalEnvironment, OpenAIJudge, TestExecution, evaluate  # noqa: E402
+from qwen_agent.agent import Agent  # noqa: E402
+from qwen_agent.config import Settings  # noqa: E402
+from qwen_agent.models import LocalOllama  # noqa: E402
+from qwen_agent.task_spec import TaskSpec  # noqa: E402
+from qwen_agent.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
+from qwen_agent.tools import ToolDispatcher  # noqa: E402
+
+
+EVIDENCE_FILES: dict[str, list[str]] = {
+    "explain-tool-call-parsing": ["qwen_agent/runtime.py"],
+    "explain-file-read-ranges": ["qwen_agent/tools/filesystem.py"],
+    "explain-time-tool-inputs": ["qwen_agent/tools/dispatcher.py"],
+    "explain-tool-iteration-setting": ["qwen_agent/config.py"],
+}
+
+
+def _safe_name(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_.") or "model"
+
+
+def _snapshot(root: Path) -> dict[str, str]:
+    ignored = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache"}
+    files: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or any(part in ignored for part in path.relative_to(root).parts):
+            continue
+        try:
+            files[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+    return files
+
+
+def _changed_files(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    return sorted(
+        path for path in set(before) | set(after)
+        if before.get(path) != after.get(path)
+    )
+
+
+def _create_snapshot(destination: Path, commit: str) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    archive = subprocess.run(
+        ["git", "-C", str(REPOSITORY_ROOT), "archive", "--format=tar", commit],
+        check=True,
+        capture_output=True,
+    )
+    with tarfile.open(fileobj=__import__("io").BytesIO(archive.stdout), mode="r:") as tar:
+        tar.extractall(destination, filter="data")
+
+
+def _current_commit() -> str:
+    result = subprocess.run(
+        ["git", "-C", str(REPOSITORY_ROOT), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def _task_spec(task: dict[str, Any]) -> TaskSpec:
+    constraints = task.get("constraints", {})
+    expected = task.get("expected_outcome", {})
+    evaluation_config: dict[str, Any] = {
+        "expected_files": constraints.get("expected_files", []),
+        "forbidden_files": constraints.get("forbidden_files", []),
+        "required_tools": constraints.get("required_tools", []),
+        "forbidden_tools": constraints.get("forbidden_tools", []),
+        "tests_to_run": expected.get("tests", []),
+    }
+    if task["task_id"] == "research-state-malformed-results":
+        evaluation_config["expected_behavior"] = ["malformed_search_state_payloads_safe"]
+    elif task["task_id"] == "search-malformed-results":
+        evaluation_config["expected_behavior"] = ["malformed_upstream_results_are_structured"]
+    if task["task_id"] in EVIDENCE_FILES:
+        evaluation_config["required_evidence_files"] = EVIDENCE_FILES[task["task_id"]]
+    return TaskSpec(
+        task_id=task["task_id"],
+        task_type=task["task_type"],
+        instruction=task["instruction"],
+        constraints=[],
+        expected_outcome=str(expected.get("behavior", "")),
+        evaluation_config=evaluation_config,
+    )
+
+
+def _run_command(command: str, cwd: Path) -> TestExecution:
+    parts = command.split()
+    if parts and parts[0] == "python":
+        parts[0] = sys.executable
+    try:
+        result = subprocess.run(
+            parts,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+            env=os.environ.copy(),
+        )
+        return TestExecution(command, result.returncode == 0, result.returncode)
+    except subprocess.TimeoutExpired:
+        return TestExecution(command, False, 124)
+
+
+def _acceptance_check(task_id: str, project: Path) -> tuple[bool | None, str | None]:
+    """Independent checks for the two selected behavior-changing tasks."""
+    code: str | None = None
+    label: str | None = None
+    if task_id == "research-state-malformed-results":
+        label = "malformed_search_state_payloads_safe"
+        code = r'''from qwen_agent.research_state import ResearchStateManager
+m = ResearchStateManager()
+m.record_search("valid", '{"results":[{"title":"kept","url":"https://example.test/a","snippet":"kept snippet"}]}')
+before = (list(m.state.candidate_sources), list(m.state.candidate_snippets))
+for payload in ('{"results":null}', '{"results":{}}', '{"results":"not-a-list"}', 'not-json'):
+    m.record_search("bad", payload)
+assert (m.state.candidate_sources, m.state.candidate_snippets) == before
+'''
+    elif task_id == "search-malformed-results":
+        label = "malformed_upstream_results_are_structured"
+        code = r'''from unittest.mock import patch
+from qwen_agent.tools.dispatcher import _search
+for malformed in (None, "not-a-list", {"item": 1}):
+    with patch("qwen_agent.tools.dispatcher.search_tavily", return_value={"results": malformed}):
+        result = _search("query", 5, None, None)
+    assert result["results"] == []
+    assert result["warnings"]
+'''
+    if code is None:
+        return None, None
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=project,
+        env={**os.environ, "PYTHONPATH": str(project)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    details = (result.stdout + result.stderr).strip()
+    return result.returncode == 0, details or None
+
+
+def _test_commands(task: dict[str, Any]) -> list[str]:
+    return list(task.get("expected_outcome", {}).get("tests", []))
+
+
+async def _run_model(
+    model_name: str,
+    tasks: list[dict[str, Any]],
+    model_root: Path,
+    dataset: dict[str, Any],
+    ollama_think: bool,
+    judge: OpenAIJudge | None,
+    base_commit: str,
+) -> dict[str, Any]:
+    model_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"qwen-swe-{_safe_name(model_name)}-") as temp_dir:
+        return await _run_model_in_workspace(
+            model_name, tasks, model_root, dataset, Path(temp_dir), ollama_think, judge, base_commit,
+        )
+
+
+async def _run_model_in_workspace(
+    model_name: str,
+    tasks: list[dict[str, Any]],
+    model_root: Path,
+    dataset: dict[str, Any],
+    workspace_root: Path,
+    ollama_think: bool,
+    judge: OpenAIJudge | None,
+    base_commit: str,
+) -> dict[str, Any]:
+    project = workspace_root / "local-qwen-agent"
+    _create_snapshot(workspace_root, base_commit)
+    settings = Settings(
+        workspace_root=project,
+        ollama_model=model_name,
+        ollama_host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
+        timezone=os.environ.get("USER_TIMEZONE", "Asia/Kolkata"),
+        max_tool_iterations=10,
+        max_history_turns=6,
+        max_context_chars=48000,
+        max_tool_result_chars=12000,
+        verbose=False,
+        ollama_think=ollama_think,
+    )
+    dispatcher = ToolDispatcher(settings, workspace_access=True)
+    model = LocalOllama(settings)
+    await model.check_model()
+    agent = Agent(settings, dispatcher, model)
+
+    task_results: list[dict[str, Any]] = []
+    for task in tasks:
+        task_dir = model_root / "tasks" / task["task_id"]
+        task_dir.mkdir(parents=True, exist_ok=True)
+        before = _snapshot(project)
+        baseline_acceptance_passed, baseline_acceptance_details = _acceptance_check(
+            task["task_id"], project,
+        )
+        agent.reset()
+        prompt = (
+            f"{task['instruction']}\n\n"
+            f"Repository context: {task.get('repository_context', 'Use the current repository worktree.') }"
+        )
+        events: list[dict[str, str]] = []
+        answer = ""
+        trace: dict[str, Any] = {}
+        error: str | None = None
+        task_attempts = 0
+        try:
+            for task_attempts in range(1, 4):
+                agent.reset()
+                turn = await agent.ask(
+                    prompt,
+                    on_event=lambda kind, text: events.append({"kind": kind, "text": text}),
+                )
+                answer = turn.answer
+                trace = turn.trace.to_dict() if turn.trace else {}
+                if answer != TASK_STATE_ERROR_MESSAGE:
+                    break
+        except Exception as exc:  # Keep a failed task inspectable in the report.
+            error = f"{type(exc).__name__}: {exc}"
+        if trace:
+            (task_dir / "trace.json").write_text(
+                json.dumps(trace, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+            )
+        after = _snapshot(project)
+        changed = _changed_files(before, after)
+        test_results: list[TestExecution] = []
+        for command in _test_commands(task):
+            test_results.append(_run_command(command, project))
+        acceptance_passed, acceptance_details = _acceptance_check(task["task_id"], project)
+        behavior_results = {}
+        if acceptance_passed is not None:
+            behavior_results[
+                "malformed_search_state_payloads_safe"
+                if task["task_id"] == "research-state-malformed-results"
+                else "malformed_upstream_results_are_structured"
+            ] = acceptance_passed
+
+        environment = FinalEnvironment(
+            modified_files=changed,
+            files=after,
+            test_results=test_results,
+            behavior_results=behavior_results,
+        )
+        evaluation = evaluate(_task_spec(task), trace, environment, judge=judge).to_dict()
+        source_evidence = [
+            item.get("source")
+            for event in trace.get("events", [])
+            if event.get("kind") == "tool_evidence"
+            for item in [event.get("data", {})]
+            if item.get("tool") == "read_file" and item.get("success") is True
+        ]
+        passed_tests = all(item.passed for item in test_results)
+        if acceptance_passed is not None:
+            passed_tests = passed_tests and acceptance_passed
+        task_status = (
+            "error" if error else
+            "passed" if passed_tests and evaluation["overall_status"] == "passed" else
+            "failed" if evaluation["overall_status"] == "failed" or not passed_tests else
+            "inconclusive"
+        )
+        task_result = {
+            "sequence": task["sequence"],
+            "task_id": task["task_id"],
+            "status": task_status,
+            "deterministic_status": evaluation["task_outcome"]["status"],
+            "semantic_status": evaluation["trajectory_evaluation"]["status"],
+            "answer_semantics": (
+                evaluation["trajectory_evaluation"]["status"]
+                if judge else "not_automatically_judged"
+            ),
+            "attempts": task_attempts,
+            "trace_path": str((task_dir / "trace.json").relative_to(model_root)) if trace else None,
+            "changed_files": changed,
+            "source_evidence": source_evidence,
+            "test_results": [item.__dict__ for item in test_results],
+            "acceptance_check": {
+                "baseline_passed": baseline_acceptance_passed,
+                "baseline_details": baseline_acceptance_details,
+                "passed": acceptance_passed,
+                "details": acceptance_details,
+            } if acceptance_passed is not None else None,
+            "evaluator": evaluation,
+            "error": error,
+        }
+        (task_dir / "evaluation.json").write_text(
+            json.dumps(task_result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+        task_results.append(task_result)
+        if error or (task_status != "passed" and changed):
+            break
+
+    report = {
+        "model": model_name,
+        "ollama_think": ollama_think,
+        "semantic_judge": judge.model if judge else None,
+        "base_commit": base_commit,
+        "dataset_initial_commit": dataset["repository"]["initial_commit"],
+        "tasks": task_results,
+    }
+    (model_root / "report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    )
+    return report
+
+
+def _load_tasks(dataset: dict[str, Any], task_count: int) -> list[dict[str, Any]]:
+    by_id = {task["task_id"]: task for task in dataset["tasks"]}
+    ids = [item["task_id"] for item in dataset["recommended_first_five"][:task_count]]
+    return [by_id[task_id] for task_id in ids]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--models", default="qwen3:8b,qwen3:14b", help="Comma-separated Ollama model tags")
+    parser.add_argument(
+        "--tasks", type=int, default=None,
+        help="How many recommended tasks to run in order (default: 5; mutually exclusive with --task-id)",
+    )
+    parser.add_argument(
+        "--task-id", help="Run only the task with this dataset task_id, from a clean repository snapshot",
+    )
+    parser.add_argument("--output-dir", type=Path, default=REPOSITORY_ROOT / "experiment_runs")
+    parser.add_argument(
+        "--think",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable or disable Ollama thinking output (overrides OLLAMA_THINK).",
+    )
+    parser.add_argument(
+        "--judge", choices=("none", "openai"), default="none",
+        help="Optionally assess each task trajectory with GPT-4o mini (requires OPENAI_API_KEY).",
+    )
+    args = parser.parse_args()
+    if args.task_id and args.tasks is not None:
+        parser.error("--task-id and --tasks cannot be used together")
+    if args.tasks is not None and not 1 <= args.tasks <= 5:
+        parser.error("--tasks must be between 1 and 5")
+    if not DATASET_PATH.is_file():
+        parser.error(f"Dataset not found: {DATASET_PATH}")
+    if args.think is None:
+        raw_think = os.environ.get("OLLAMA_THINK", "true").strip().lower()
+        if raw_think in {"1", "true", "yes", "on"}:
+            ollama_think = True
+        elif raw_think in {"0", "false", "no", "off"}:
+            ollama_think = False
+        else:
+            parser.error("OLLAMA_THINK must be a boolean (true/false, yes/no, on/off, or 1/0)")
+    else:
+        ollama_think = args.think
+
+    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    base_commit = _current_commit()
+    print(f"Experiment base commit: {base_commit}", flush=True)
+    if args.task_id:
+        tasks_by_id = {task["task_id"]: task for task in dataset["tasks"]}
+        if args.task_id not in tasks_by_id:
+            parser.error(f"Unknown task ID: {args.task_id}")
+        tasks = [tasks_by_id[args.task_id]]
+    else:
+        tasks = _load_tasks(dataset, args.tasks if args.tasks is not None else 5)
+    judge = OpenAIJudge() if args.judge == "openai" else None
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_root = args.output_dir / timestamp
+    run_root.mkdir(parents=True, exist_ok=False)
+    reports = []
+    print(f"Ollama thinking: {'enabled' if ollama_think else 'disabled'}", flush=True)
+    for model_name in [item.strip() for item in args.models.split(",") if item.strip()]:
+        print(f"Running {len(tasks)} task(s) with {model_name}", flush=True)
+        model_root = run_root / _safe_name(model_name)
+        report = asyncio.run(
+            _run_model(model_name, tasks, model_root, dataset, ollama_think, judge, base_commit)
+        )
+        reports.append(report)
+        for task in report["tasks"]:
+            changed = ", ".join(task["changed_files"]) or "no files changed"
+            print(f"  {task['task_id']}: {task['status']} | {changed}", flush=True)
+
+    comparison = {
+        "run_id": timestamp,
+        "base_commit": base_commit,
+        "dataset_initial_commit": dataset["repository"]["initial_commit"],
+        "semantic_judge": judge.model if judge else None,
+        "task_ids": [task["task_id"] for task in tasks],
+        "models": reports,
+    }
+    (run_root / "comparison.json").write_text(
+        json.dumps(comparison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    )
+    print(f"\nComparison and per-model artifacts: {run_root}")
+
+
+if __name__ == "__main__":
+    main()

@@ -220,13 +220,30 @@ class Runtime:
                 messages.append(tool_message)
                 current_turn.append(tool_message)
                 if result_truncated:
+                    if name == "read_file":
+                        full_file_read = (
+                            isinstance(arguments, dict)
+                            and arguments.get("start_line") is None
+                            and arguments.get("end_line") is None
+                        )
+                        next_step = (
+                            "Do not repeat the full-file read or scan adjacent chunks. For a named Python "
+                            "function, method, class, or test, call find_function_or_method with this path "
+                            "and symbol; for other test names or text, call search_files with a narrow file "
+                            "pattern. Then read only the matching line range. If the task truly requires the "
+                            "whole file, continue with bounded ranges after locating the relevant sections."
+                            if full_file_read else
+                            "Use find_function_or_method or search_files to locate the exact relevant symbol "
+                            "before another read. If its location is already known, reduce this range and avoid "
+                            "overlapping adjacent chunks."
+                        )
+                    else:
+                        next_step = "Use a narrower query or pattern to retrieve only the relevant matches."
                     messages.append({
                         "role": "system",
                         "content": (
                             f"The {name} tool returned a successful but truncated result; this is not an error. "
-                            "Continue gathering the missing information with another appropriate tool call. "
-                            "For read_file, use narrower, non-overlapping line ranges and keep reading until "
-                            "you have enough source to answer. Do not ask the user to perform this follow-up."
+                            f"{next_step} Do not ask the user to perform this follow-up."
                         ),
                     })
                 logger.info("[TOOL] %s completed", name)

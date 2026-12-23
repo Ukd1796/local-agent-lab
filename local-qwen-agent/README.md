@@ -38,6 +38,7 @@ cp .env.example .env
 TAVILY_API_KEY=your-tavily-api-key
 OLLAMA_MODEL=qwen3:8b
 OLLAMA_HOST=http://localhost:11434
+OLLAMA_THINK=true
 USER_TIMEZONE=Asia/Kolkata
 WORKSPACE_ROOT=..
 MAX_TOOL_ITERATIONS=5
@@ -46,6 +47,15 @@ MAX_TOOL_ITERATIONS=5
 `.env` and `.venv` are ignored by Git. The Tavily key is sent to Tavily over HTTPS and is not printed.
 
 ## Run the agent
+
+Set `OLLAMA_THINK=false` to request no thinking output during answer generation. Override the environment
+setting for a single interactive run with `--think` or `--no-think`:
+
+```bash
+.venv/bin/python -m qwen_agent --no-think
+```
+
+The structured task-state request keeps thinking disabled independently of this setting.
 
 ```bash
 ollama pull qwen3:8b
@@ -91,6 +101,27 @@ Run deterministic evaluator tests with:
 ```bash
 .venv/bin/python -m unittest discover -s tests -p 'test_evaluator.py' -v
 ```
+
+The SWE task experiment uses the same provider-neutral `LLMJudge` interface when a judge is selected.
+Add `OPENAI_API_KEY` to `.env` and pass `--judge openai` to assess each task trajectory; the default
+`--judge none` skips semantic assessment. `OPENAI_JUDGE_MODEL` selects the OpenAI model.
+
+```bash
+.venv/bin/python examples/run_swe_task_experiment.py --tasks 5 --judge openai
+```
+
+To run only one dataset task from a clean snapshot, select its `task_id`. For example, task 5:
+
+```bash
+.venv/bin/python examples/run_swe_task_experiment.py \
+  --task-id research-state-malformed-results --models qwen3:8b --no-think --judge openai
+```
+
+Experiment workspaces start from the repository's current committed `HEAD`, captured once at launch.
+The selected base commit is printed and recorded in the reports; uncommitted changes are not included.
+
+The standalone trace evaluator also accepts `--judge openai`. Both commands report judge errors as
+not evaluated in the evaluator result rather than treating them as a successful judgment.
 
 ## Examples and checks
 

@@ -182,9 +182,10 @@ class ToolDispatcher:
         self.register_tool(
             name="read_file",
             description=(
-                "Read a UTF-8 text file by workspace-relative path. Use before explaining or editing a file. "
-                "Optional start_line and end_line select a 1-based inclusive range; omit both to read the full file. "
-                "When reading a named function or method, use its returned line as start_line and its end_line as end_line."
+                "Read a UTF-8 text file by workspace-relative path. For a named Python function, method, class, or test, "
+                "locate it first with find_function_or_method or search_files, then read its 1-based inclusive line range. "
+                "Use a full-file read only for small files or when the task needs the whole file. Avoid full-file reads "
+                "and adjacent line chunks just to locate a symbol."
             ),
             parameters={"type": "object", "properties": {
                 "path": {"type": "string", "description": "Path relative to the configured workspace root; include the project folder when needed"},
@@ -196,7 +197,11 @@ class ToolDispatcher:
         )
         self.register_tool(
             name="search_files",
-            description="Search literal text across files in the workspace. Use to locate definitions, references, or configuration before making changes.",
+            description=(
+                "Search literal text across files in the workspace. Use this before reading a large file when you need "
+                "to locate a test, symbol reference, or relevant text; narrow with pattern to the relevant file, then "
+                "read a focused line range around a match."
+            ),
             parameters={"type": "object", "properties": {
                 "query": {"type": "string", "description": "Case-insensitive literal text to find"},
                 "pattern": {"type": "string", "description": "Optional relative glob, default **/*"},
@@ -235,7 +240,8 @@ class ToolDispatcher:
         self.register_tool(
             name="find_function_or_method",
             description=(
-                "For coding tasks, use this FIRST when the user names a Python function or method and a specific file. "
+                "For coding tasks, use this FIRST, before read_file, when the user names a Python function, method, class, "
+                "or test and a specific Python file. "
                 "Searches function/method names in that one file by exact name, Python regular expression, or close-name "
                 "similarity. Exact and regex hits are in matches; typo/near-name candidates are in suggestions and are "
                 "not confirmed matches. Results include kind, enclosing class/scope, line range, and signature. "
