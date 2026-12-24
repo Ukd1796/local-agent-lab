@@ -181,18 +181,33 @@ class Runtime:
         on_event: Callable[[str, str], None] | None = None,
         emit_content: bool = True,
         on_tool_result: Callable[[str, Any, str], None] | None = None,
+        completion_check: Callable[[str, int], str | None] | None = None,
     ) -> RuntimeResult:
-        """Run the bounded model/tool cycle and return its final draft and trace."""
+        """Run the bounded model/tool cycle and return its final draft and trace.
+
+        ``completion_check(draft, nudges_so_far)`` runs whenever the model replies without
+        tool calls. A returned message means required work is still unapplied: the draft and
+        the message are added to the context and the loop continues. The callback owns the
+        nudge budget; returning None accepts the draft as the final answer.
+        """
         called_tools: list[str] = []
         tool_results: list[str] = []
         tool_definitions = self.tools.list_tools()
         tool_iterations = 0
+        nudges = 0
         while tool_iterations < self.settings.max_tool_iterations:
             content, tool_calls = await self._stream_chat(
                 trace, messages, tool_definitions, on_event, current_user_index,
                 emit_content=emit_content,
             )
             if not tool_calls:
+                nudge = completion_check(content, nudges) if completion_check else None
+                if nudge:
+                    nudges += 1
+                    # Transient: kept in this request's context, not in conversation history.
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({"role": "system", "content": nudge})
+                    continue
                 answer = content.strip() or "Qwen returned an empty response. Please try again."
                 return RuntimeResult(answer, trace, called_tools, tool_results)
 

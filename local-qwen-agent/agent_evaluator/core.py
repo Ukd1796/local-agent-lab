@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 from collections import defaultdict, deque
 from collections.abc import Mapping
-from dataclasses import asdict
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any
@@ -21,7 +21,9 @@ from .models import (
     JudgeRequest,
     LLMJudge,
     RuntimeMetrics,
+    TestExecution,
 )
+from .test_output import summarize_test_output
 
 
 def _events(trace: ExecutionTrace) -> list[dict[str, Any]]:
@@ -85,6 +87,95 @@ def _read_evidence(trace: ExecutionTrace) -> list[Mapping[str, Any]]:
     ]
 
 
+DEFAULT_MAX_DELETION_RATIO = 0.5
+MIN_LINES_FOR_DELETION_CHECK = 20
+
+
+def _unexpected_files_check(
+    task: TaskSpec,
+    environment: FinalEnvironment,
+    expected: list[str],
+    forbidden: list[str],
+) -> CheckResult:
+    """Flag changes outside the expected files; forbidden paths are reported by their own check."""
+    allowed = [*expected, *_config_list(task, "allowed_extra_files")]
+    unexpected = [
+        actual for actual in environment.modified_files
+        if not any(_path_matches(actual, item) for item in allowed)
+        and not any(_under_path(actual, item) for item in forbidden)
+    ]
+    severity = task.evaluation_config.get("unexpected_files", "warning")
+    severity = severity if severity in {"warning", "fail"} else "warning"
+    return CheckResult(
+        "unexpected_files_modified",
+        severity if unexpected else "pass",
+        {"allowed": allowed, "unexpected": unexpected, "severity": severity},
+    )
+
+
+def _deletion_check(task: TaskSpec, environment: FinalEnvironment) -> CheckResult:
+    """Fail when a pre-existing file loses more than the allowed share of its lines."""
+    configured = task.evaluation_config.get("max_deletion_ratio", DEFAULT_MAX_DELETION_RATIO)
+    if configured is None or configured is False:
+        return CheckResult("no_destructive_deletions", "not_evaluated", {"reason": "Disabled by task config."})
+    try:
+        max_ratio = float(configured)
+    except (TypeError, ValueError):
+        max_ratio = DEFAULT_MAX_DELETION_RATIO
+    files: list[dict[str, Any]] = []
+    destructive: list[str] = []
+    for path in environment.modified_files:
+        before = _lookup(environment.initial_files, path)
+        if before is None:
+            continue  # Newly created file: nothing could be deleted.
+        after = _lookup(environment.files, path)
+        before_lines = before.splitlines(keepends=True)
+        after_lines = (after or "").splitlines(keepends=True)
+        if len(before_lines) < MIN_LINES_FOR_DELETION_CHECK:
+            continue  # Ratios on tiny files are noise.
+        _, removed = _line_changes(before_lines, after_lines)
+        ratio = round(removed / len(before_lines), 3)
+        files.append({
+            "path": path,
+            "deleted_file": after is None,
+            "lines_before": len(before_lines),
+            "lines_after": len(after_lines),
+            "lines_removed": removed,
+            "deletion_ratio": ratio,
+        })
+        if ratio > max_ratio:
+            destructive.append(path)
+    return CheckResult(
+        "no_destructive_deletions",
+        "fail" if destructive else "pass",
+        {"max_deletion_ratio": max_ratio, "destructive": destructive, "files": files},
+    )
+
+
+def _test_count_checks(commands: list[str], environment: FinalEnvironment) -> list[CheckResult]:
+    """Compare discovered test counts before and after the run, per configured command."""
+    def latest(results: list[TestExecution], command: str) -> TestExecution | None:
+        return next((item for item in reversed(results) if item.command == command), None)
+
+    checks: list[CheckResult] = []
+    for command in commands:
+        baseline = latest(environment.initial_test_results, command)
+        final = latest(environment.test_results, command)
+        name = f"test_count_not_reduced:{command}"
+        before = _test_details(baseline, include_output=False)["tests_run"] if baseline else None
+        after = _test_details(final, include_output=False)["tests_run"] if final else None
+        details = {"tests_before": before, "tests_after": after}
+        if before is None or after is None:
+            checks.append(CheckResult(name, "not_evaluated", {
+                **details, "reason": "Test count was not available before and after the run.",
+            }))
+            continue
+        checks.append(CheckResult(name, "fail" if after < before else "pass", {
+            **details, "tests_added": max(after - before, 0),
+        }))
+    return checks
+
+
 def _task_outcome(
     task: TaskSpec,
     trace: ExecutionTrace,
@@ -116,6 +207,12 @@ def _task_outcome(
             "fail" if changed_forbidden else "pass",
             {"forbidden": forbidden, "modified_forbidden": changed_forbidden},
         ))
+
+    if expected_modified:
+        checks.append(_unexpected_files_check(task, environment, expected_modified, forbidden))
+
+    if environment.initial_files and environment.modified_files:
+        checks.append(_deletion_check(task, environment))
 
     expected_present = _config_list(task, "expected_files_exist")
     if expected_present:
@@ -153,11 +250,12 @@ def _task_outcome(
                 checks.append(CheckResult(command, "not_evaluated", {"reason": "No test result was supplied."}))
                 continue
             result = runs[-1]
-            checks.append(CheckResult(
-                f"test:{command}",
-                "pass" if result.passed and result.exit_code in (None, 0) else "fail",
-                {"passed": result.passed, "exit_code": result.exit_code, "runs": len(runs)},
-            ))
+            passed = result.passed and result.exit_code in (None, 0)
+            details: dict[str, Any] = {"passed": result.passed, "exit_code": result.exit_code, "runs": len(runs)}
+            details.update(_test_details(result, include_output=not passed))
+            checks.append(CheckResult(f"test:{command}", "pass" if passed else "fail", details))
+        if environment.initial_test_results:
+            checks.extend(_test_count_checks(configured_tests, environment))
 
     expected_behavior = config.get("expected_behavior", [])
     if isinstance(expected_behavior, list):
@@ -292,6 +390,159 @@ def _tool_evaluation(task: TaskSpec, trace: ExecutionTrace) -> ComponentResult:
     )
 
 
+MAX_DIFF_CHARS_PER_FILE = 8_000
+MAX_DIFF_CHARS_TOTAL = 32_000
+MAX_TEST_OUTPUT_CHARS = 2_000
+MAX_CONTENT_FALLBACK_CHARS = 3_000
+
+
+def _lookup(files: Mapping[str, str], path: str) -> str | None:
+    if path in files:
+        return files[path]
+    return next((content for key, content in files.items() if _path_matches(key, path)), None)
+
+
+def _bounded(text: str, limit: int, *, keep: str = "head") -> tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+    if keep == "tail":
+        return "[... earlier output omitted ...]\n" + text[-limit:], True
+    return text[:limit] + "\n[... diff truncated ...]\n", True
+
+
+def _line_changes(before_lines: list[str], after_lines: list[str]) -> tuple[int, int]:
+    """Return (lines added, lines removed) between two versions of a file."""
+    added = removed = 0
+    matcher = difflib.SequenceMatcher(None, before_lines, after_lines, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in {"replace", "delete"}:
+            removed += i2 - i1
+        if tag in {"replace", "insert"}:
+            added += j2 - j1
+    return added, removed
+
+
+def _change_summary(environment: FinalEnvironment) -> list[dict[str, Any]]:
+    """Describe each modified file for the judge, as a unified diff when possible.
+
+    Unmodified files are never sent. Without an initial snapshot the diff cannot be
+    built, so the judge receives the start of the final content and is told so.
+    """
+    changes: list[dict[str, Any]] = []
+    remaining = MAX_DIFF_CHARS_TOTAL
+    has_baseline = bool(environment.initial_files)
+    for path in environment.modified_files:
+        before = _lookup(environment.initial_files, path)
+        after = _lookup(environment.files, path)
+        before_lines = (before or "").splitlines(keepends=True)
+        after_lines = (after or "").splitlines(keepends=True)
+        entry: dict[str, Any] = {
+            "path": path,
+            "status": (
+                "unknown" if not has_baseline
+                else "added" if before is None
+                else "deleted" if after is None
+                else "modified"
+            ),
+            "lines_before": len(before_lines) if has_baseline else None,
+            "lines_after": len(after_lines) if after is not None else None,
+        }
+        if not has_baseline:
+            content, truncated = _bounded(after or "", min(MAX_CONTENT_FALLBACK_CHARS, max(remaining, 0)))
+            entry.update(
+                representation="final_content_excerpt",
+                note="No initial snapshot was supplied, so no diff is available.",
+                content=content,
+                truncated=truncated,
+            )
+            remaining -= len(content)
+            changes.append(entry)
+            continue
+
+        diff_lines = list(difflib.unified_diff(
+            before_lines, after_lines, fromfile=f"a/{path}", tofile=f"b/{path}", n=3,
+        ))
+        entry["lines_added"], entry["lines_removed"] = _line_changes(before_lines, after_lines)
+        diff_text = "".join(
+            line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+            for line in diff_lines
+        )
+        limit = min(MAX_DIFF_CHARS_PER_FILE, max(remaining, 0))
+        diff, truncated = _bounded(diff_text, limit)
+        if not diff and diff_text:
+            diff, truncated = "[diff omitted: total diff budget exhausted]\n", True
+        entry.update(representation="unified_diff", diff=diff, truncated=truncated)
+        remaining -= len(diff)
+        changes.append(entry)
+    return changes
+
+
+def _test_details(item: TestExecution, *, include_output: bool = True) -> dict[str, Any]:
+    """Test counts, failing test names and the bounded output tail for one test run."""
+    tests_run, failed_tests = item.tests_run, list(item.failed_tests)
+    if tests_run is None and not failed_tests:
+        parsed = summarize_test_output(item.output)
+        tests_run, failed_tests = parsed.tests_run, parsed.failed_tests
+    details: dict[str, Any] = {"tests_run": tests_run, "failed_tests": failed_tests}
+    if include_output:
+        output, truncated = _bounded(item.output or "", MAX_TEST_OUTPUT_CHARS, keep="tail")
+        details.update(output_tail=output or None, output_truncated=truncated)
+    return details
+
+
+def _test_summary(environment: FinalEnvironment) -> list[dict[str, Any]]:
+    return [
+        {"command": item.command, "passed": item.passed, "exit_code": item.exit_code, **_test_details(item)}
+        for item in environment.test_results
+    ]
+
+
+def _change_expectation(task: TaskSpec) -> dict[str, Any]:
+    """Whether the task expects file changes: listed files, explicitly none, or not configured."""
+    config = task.evaluation_config
+    expected = _config_list(task, "expected_modified_files") or _config_list(task, "expected_files")
+    if expected:
+        return {"mode": "changes_expected", "expected_files": expected}
+    configured = any(isinstance(config.get(key), list) for key in ("expected_modified_files", "expected_files"))
+    return {"mode": "no_changes_expected" if configured else "unspecified", "expected_files": []}
+
+
+_RUBRIC_COMMON = (
+    "Assess completion of the task's requested deliverables using the final environment and trace. "
+    "`final_environment.change_expectation` states whether the task expects file changes. "
+)
+_RUBRIC_CHANGES = (
+    "For code changes, require evidence that the changes were applied to the final workspace; do not treat "
+    "proposed code or a completion claim as an applied change. The `changes` list holds a unified diff per "
+    "modified file (or a content excerpt when no baseline exists); judge what the diff actually adds and "
+    "removes, and treat large unrelated removals as damage. Consider tests (including their output tail) and "
+    "behavior results when supplied. "
+)
+_RUBRIC_READ_ONLY = (
+    "This task expects no file changes: an empty `changes` list is the correct outcome and is not evidence "
+    "of missing work, and any modification is a defect. The deliverable is the answer in "
+    "`trace.assistant_response`; judge its correctness and completeness against the source evidence in the "
+    "trace and every item the task asks for. "
+)
+_RUBRIC_UNSPECIFIED = (
+    "Whether file changes were expected is not configured; infer it from the task instruction. For change "
+    "requests, require applied changes in `changes` (not proposed code). For explanation requests, judge "
+    "the answer against the source evidence. "
+)
+_RUBRIC_SCALE = (
+    "Use pass for supported completion, partial for real but incomplete work, and fail when the work was not "
+    "done or the claim conflicts with observed state. Do not reward tool volume or assume an unobserved result."
+)
+
+
+def _judge_rubric(mode: str) -> str:
+    body = {
+        "changes_expected": _RUBRIC_CHANGES,
+        "no_changes_expected": _RUBRIC_READ_ONLY,
+    }.get(mode, _RUBRIC_UNSPECIFIED)
+    return _RUBRIC_COMMON + body + _RUBRIC_SCALE
+
+
 def _trajectory_evaluation(
     task: TaskSpec,
     trace: ExecutionTrace,
@@ -369,24 +620,18 @@ def _trajectory_evaluation(
             for item in reads
         ],
     }
+    expectation = _change_expectation(task)
     environment_summary = {
+        "change_expectation": expectation,
         "modified_files": environment.modified_files,
-        "files": {path: content[:3000] for path, content in environment.files.items()},
-        "test_results": [asdict(item) for item in environment.test_results],
+        "changes": _change_summary(environment),
+        "test_results": _test_summary(environment),
         "behavior_results": environment.behavior_results,
     }
     request = JudgeRequest(
         task=task.to_dict(),
         question="Did the agent complete the task's requested deliverables?",
-        rubric=(
-            "Assess completion of the task's requested deliverables using the final environment and trace. "
-            "For code changes, require evidence that the changes were applied to the final workspace; "
-            "do not treat proposed code or a completion claim as an applied change. Consider tests and "
-            "behavior results when supplied. For explanation tasks, judge correctness against the source evidence. "
-            "Use pass for supported completion, partial for real but incomplete work, and fail when the work "
-            "was not done or the claim conflicts with observed state. Do not reward tool volume or assume "
-            "an unobserved result."
-        ),
+        rubric=_judge_rubric(expectation["mode"]),
         trace_summary=trace_summary,
         environment_summary=environment_summary,
     )

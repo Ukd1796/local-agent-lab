@@ -533,7 +533,10 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("status", state)
         self.assertEqual(
             set(TASK_STATE_SCHEMA["properties"]),
-            {"decision", "objective_update", "current_subtask", "constraints", "confidence"},
+            {
+                "decision", "objective_update", "current_subtask", "constraints",
+                "files_to_inspect", "files_to_modify", "files_to_avoid", "confidence",
+            },
         )
 
     async def test_task_state_survives_history_trimming(self):

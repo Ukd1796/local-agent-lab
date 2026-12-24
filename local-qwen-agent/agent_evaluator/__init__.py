@@ -14,6 +14,7 @@ from .models import (
     TestExecution,
 )
 from .openai_judge import OpenAIJudge
+from .test_output import TestOutputSummary, summarize_test_output
 
 __all__ = [
     "CheckResult",
@@ -26,8 +27,10 @@ __all__ = [
     "OpenAIJudge",
     "RuntimeMetrics",
     "TestExecution",
+    "TestOutputSummary",
     "evaluate",
     "load_environment",
     "load_execution_trace",
     "load_task_spec",
+    "summarize_test_output",
 ]

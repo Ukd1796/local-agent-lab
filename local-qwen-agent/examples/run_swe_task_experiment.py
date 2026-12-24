@@ -27,7 +27,10 @@ REPOSITORY_ROOT = AGENT_PROJECT.parent
 DATASET_PATH = REPOSITORY_ROOT / "swe_task_dataset.json"
 sys.path.insert(0, str(AGENT_PROJECT))
 
-from agent_evaluator import FinalEnvironment, OpenAIJudge, TestExecution, evaluate  # noqa: E402
+from agent_evaluator import (  # noqa: E402
+    FinalEnvironment, OpenAIJudge, TestExecution, evaluate, summarize_test_output,
+)
+from qwen_agent import provenance  # noqa: E402
 from qwen_agent.agent import Agent  # noqa: E402
 from qwen_agent.config import Settings  # noqa: E402
 from qwen_agent.models import LocalOllama  # noqa: E402
@@ -42,6 +45,9 @@ EVIDENCE_FILES: dict[str, list[str]] = {
     "explain-time-tool-inputs": ["qwen_agent/tools/dispatcher.py"],
     "explain-tool-iteration-setting": ["qwen_agent/config.py"],
 }
+
+
+TEST_OUTPUT_TAIL_CHARS = 2_000
 
 
 def _safe_name(value: str) -> str:
@@ -129,9 +135,22 @@ def _run_command(command: str, cwd: Path) -> TestExecution:
             check=False,
             env=os.environ.copy(),
         )
-        return TestExecution(command, result.returncode == 0, result.returncode)
-    except subprocess.TimeoutExpired:
-        return TestExecution(command, False, 124)
+        passed, exit_code = result.returncode == 0, result.returncode
+        output = (result.stdout + result.stderr).strip()
+    except subprocess.TimeoutExpired as exc:
+        passed, exit_code = False, 124
+        output = "".join(
+            part.decode("utf-8", "replace") if isinstance(part, bytes) else (part or "")
+            for part in (exc.stdout, exc.stderr)
+        ).strip() + "\n[timed out]"
+    # Parse the full output first: failing test names can sit far from the kept tail.
+    summary = summarize_test_output(output)
+    return TestExecution(
+        command, passed, exit_code,
+        output=output[-TEST_OUTPUT_TAIL_CHARS:],
+        tests_run=summary.tests_run,
+        failed_tests=summary.failed_tests,
+    )
 
 
 def _acceptance_check(task_id: str, project: Path) -> tuple[bool | None, str | None]:
@@ -185,11 +204,12 @@ async def _run_model(
     ollama_think: bool,
     judge: OpenAIJudge | None,
     base_commit: str,
+    variant: str | None = None,
 ) -> dict[str, Any]:
     model_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f"qwen-swe-{_safe_name(model_name)}-") as temp_dir:
         return await _run_model_in_workspace(
-            model_name, tasks, model_root, dataset, Path(temp_dir), ollama_think, judge, base_commit,
+            model_name, tasks, model_root, dataset, Path(temp_dir), ollama_think, judge, base_commit, variant,
         )
 
 
@@ -202,6 +222,7 @@ async def _run_model_in_workspace(
     ollama_think: bool,
     judge: OpenAIJudge | None,
     base_commit: str,
+    variant: str | None = None,
 ) -> dict[str, Any]:
     project = workspace_root / "local-qwen-agent"
     _create_snapshot(workspace_root, base_commit)
@@ -221,11 +242,15 @@ async def _run_model_in_workspace(
     model = LocalOllama(settings)
     await model.check_model()
     agent = Agent(settings, dispatcher, model)
+    agent.harness_options = {"runner": "run_swe_task_experiment", "variant": variant}
 
     task_results: list[dict[str, Any]] = []
     for task in tasks:
         task_dir = model_root / "tasks" / task["task_id"]
         task_dir.mkdir(parents=True, exist_ok=True)
+        # Run the suite before snapshotting, so any files it writes are not
+        # attributed to the agent.
+        baseline_test_results = [_run_command(command, project) for command in _test_commands(task)]
         before = _snapshot(project)
         baseline_acceptance_passed, baseline_acceptance_details = _acceptance_check(
             task["task_id"], project,
@@ -274,7 +299,9 @@ async def _run_model_in_workspace(
         environment = FinalEnvironment(
             modified_files=changed,
             files=after,
+            initial_files=before,
             test_results=test_results,
+            initial_test_results=baseline_test_results,
             behavior_results=behavior_results,
         )
         evaluation = evaluate(_task_spec(task), trace, environment, judge=judge).to_dict()
@@ -308,6 +335,7 @@ async def _run_model_in_workspace(
             "trace_path": str((task_dir / "trace.json").relative_to(model_root)) if trace else None,
             "changed_files": changed,
             "source_evidence": source_evidence,
+            "baseline_test_results": [item.__dict__ for item in baseline_test_results],
             "test_results": [item.__dict__ for item in test_results],
             "acceptance_check": {
                 "baseline_passed": baseline_acceptance_passed,
@@ -327,7 +355,10 @@ async def _run_model_in_workspace(
 
     report = {
         "model": model_name,
+        "model_digest": model.model_digest,
+        "variant": variant,
         "ollama_think": ollama_think,
+        "agent_code": provenance.code_provenance(),
         "semantic_judge": judge.model if judge else None,
         "base_commit": base_commit,
         "dataset_initial_commit": dataset["repository"]["initial_commit"],
@@ -356,6 +387,10 @@ def main() -> None:
         "--task-id", help="Run only the task with this dataset task_id, from a clean repository snapshot",
     )
     parser.add_argument("--output-dir", type=Path, default=REPOSITORY_ROOT / "experiment_runs")
+    parser.add_argument(
+        "--variant",
+        help="Free-text label for the harness/code variant under test (recorded in traces and reports)",
+    )
     parser.add_argument(
         "--think",
         action=argparse.BooleanOptionalAction,
@@ -387,6 +422,12 @@ def main() -> None:
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     base_commit = _current_commit()
     print(f"Experiment base commit: {base_commit}", flush=True)
+    agent_code = provenance.code_provenance()
+    print(f"Agent code: {agent_code['git_commit']} source={agent_code['source_sha256'][:12]}"
+          + (f" variant={args.variant}" if args.variant else ""), flush=True)
+    if agent_code["git_dirty"]:
+        print("WARNING: agent code has uncommitted changes, which this run uses: "
+              + ", ".join(agent_code["git_dirty_files"]), flush=True)
     if args.task_id:
         tasks_by_id = {task["task_id"]: task for task in dataset["tasks"]}
         if args.task_id not in tasks_by_id:
@@ -404,7 +445,7 @@ def main() -> None:
         print(f"Running {len(tasks)} task(s) with {model_name}", flush=True)
         model_root = run_root / _safe_name(model_name)
         report = asyncio.run(
-            _run_model(model_name, tasks, model_root, dataset, ollama_think, judge, base_commit)
+            _run_model(model_name, tasks, model_root, dataset, ollama_think, judge, base_commit, args.variant)
         )
         reports.append(report)
         for task in report["tasks"]:
@@ -413,7 +454,11 @@ def main() -> None:
 
     comparison = {
         "run_id": timestamp,
+        "variant": args.variant,
+        # base_commit is the target workspace; agent_code is the agent that ran (live working tree).
         "base_commit": base_commit,
+        "agent_code": agent_code,
+        "dataset_sha256": provenance.fingerprint(DATASET_PATH.read_text(encoding="utf-8")),
         "dataset_initial_commit": dataset["repository"]["initial_commit"],
         "semantic_judge": judge.model if judge else None,
         "task_ids": [task["task_id"] for task in tasks],

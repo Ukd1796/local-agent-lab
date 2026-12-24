@@ -17,6 +17,7 @@ class LocalOllama:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.client = AsyncClient(host=settings.ollama_host)
+        self.model_digest: str | None = None  # Set by check_model().
 
     @property
     def model_name(self) -> str:
@@ -52,6 +53,14 @@ class LocalOllama:
                 f"Model {self.settings.ollama_model!r} is not installed in Ollama. "
                 f"Available models: {available}. Run: ollama pull {self.settings.ollama_model}"
             )
+        # A tag such as qwen3:8b can be re-pulled to new weights; the digest pins them.
+        self.model_digest = next(
+            (
+                getattr(model, "digest", None) for model in models
+                if (getattr(model, "model", None) or getattr(model, "name", None)) == self.settings.ollama_model
+            ),
+            None,
+        )
 
     async def chat(
         self,

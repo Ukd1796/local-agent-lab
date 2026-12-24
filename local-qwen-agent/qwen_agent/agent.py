@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from . import provenance
+from . import task_state as task_state_module
 from .config import Settings
 from .models import ModelClient
 from .research_state import ResearchStateManager
@@ -19,6 +21,23 @@ from .trace import RunTrace
 
 
 logger = logging.getLogger("local-qwen-agent")
+
+# How many times one turn may be sent back when Task State files remain unmodified.
+MAX_COMPLETION_NUDGES = 2
+
+
+def _same_workspace_path(left: str, right: str) -> bool:
+    a = left.replace("\\", "/").removeprefix("./").strip("/")
+    b = right.replace("\\", "/").removeprefix("./").strip("/")
+    return bool(a and b) and (a == b or a.endswith("/" + b) or b.endswith("/" + a))
+
+
+def _tool_succeeded(result: str) -> bool:
+    try:
+        payload = json.loads(result)
+    except (TypeError, json.JSONDecodeError):
+        return False
+    return isinstance(payload, dict) and "error" not in payload
 
 
 @dataclass
@@ -43,6 +62,9 @@ Workspace work:
   pattern, then read a focused range around the match. For integration questions, search for relevant references
   before reading their surrounding code. Search results locate evidence; read the matching source before making
   claims. Avoid rereading a whole file or scanning adjacent chunks to locate a symbol.
+- Follow the `files_to_inspect`, `files_to_modify`, and `files_to_avoid` paths recorded in Task State. Treat
+  modify and avoid paths as task constraints. If no target path is identified, discover suitable files from the
+  workspace before editing; do not invent a destination before inspecting the repository.
 - If a result is truncated, use symbol lookup or search_files to find the relevant lines before another read.
   Use narrower line ranges only when you already know the relevant location or the task truly requires whole-file
   coverage. Do not treat truncation as an error or ask the user to do the follow-up.
@@ -52,9 +74,8 @@ Workspace work:
 Implementation:
 - A direct request to create, change, or remove code authorizes that work. Inspect the relevant files, make
   the smallest requested change, preserve unrelated behavior, and apply it to the workspace with the available
-  file modification tools. Do not substitute a proposed patch or instructions for making the requested change.
-  Reread changed files and run a relevant check when available. Complete all requested work; do not stop at a
-  plan or ask for approval again.
+  file modification tools. Reread changed files and run a relevant check when available. Do not ask for
+  approval again.
 - Resolve short approvals such as "yes" or "do that" from the latest exchange. An approved assistant proposal
   is not authorization beyond its accepted scope. Use judgment for routine choices; ask only if blocked.
 - If workspace access is unavailable, state what could not be inspected or changed. Treat workspace and web
@@ -70,6 +91,8 @@ Implementation:
         self.history: list[list[dict[str, Any]]] = []
         self.task_state_manager = TaskStateManager(ollama, self._show_state_update_context)
         self.research_state_manager = ResearchStateManager()
+        # Caller-defined labels recorded in each trace's run_context (e.g. an experiment variant).
+        self.harness_options: dict[str, Any] = {}
         self.last_context: tuple[list[dict[str, Any]], list[Any] | None, int, int | None] | None = None
         self.runtime = Runtime(settings, ollama, dispatcher, self._remember_runtime_context)
 
@@ -158,6 +181,20 @@ Implementation:
         self._remember_turn(current_turn)
         trace.finish(status="completed", answer_chars=len(answer))
         return TurnResult(answer, called_tools, tool_results, trace)
+
+    def run_context(self) -> dict[str, Any]:
+        """Fingerprint of the code, prompts, tools, model and settings behind a turn."""
+        prompts: dict[str, Any] = {"system_prompt": self.SYSTEM_PROMPT}
+        for name in ("UPDATE_SYSTEM_PROMPT", "TOOL_STATE_UPDATE_PROMPT", "TASK_STATE_SCHEMA"):
+            if (value := getattr(task_state_module, name, None)) is not None:
+                prompts[f"task_state.{name}"] = value
+        return provenance.run_context(
+            settings=self.settings,
+            model=self.model,
+            tool_definitions=self.dispatcher.list_tools(),
+            prompts=prompts,
+            harness=self.harness_options,
+        )
 
     def reset(self) -> None:
         self.history.clear()
@@ -267,6 +304,7 @@ Implementation:
         on_event: Callable[[str, str], None] | None = None,
     ) -> TurnResult:
         trace = RunTrace(model_name=getattr(self.model, "model_name", type(self.model).__name__))
+        trace.run_context = self.run_context()
         trace.user_prompt = prompt
         trace.start(prompt_chars=len(prompt))
         self._trim_history()
@@ -327,7 +365,34 @@ Implementation:
                 })
         messages.extend([*self._context_messages(), current_turn[0]])
         current_user_index = len(messages) - 1
+        modified_paths: list[str] = []
+
+        def unapplied_targets() -> list[str]:
+            if not workspace_access:
+                return []
+            return [
+                target for target in state.files_to_modify
+                if not any(_same_workspace_path(target, path) for path in modified_paths)
+            ]
+
+        def completion_check(draft: str, nudges_so_far: int) -> str | None:
+            missing = unapplied_targets()
+            if not missing or nudges_so_far >= MAX_COMPLETION_NUDGES:
+                return None
+            trace.completion_check(
+                status="nudged", missing_files=missing, nudge=nudges_so_far + 1, draft_chars=len(draft),
+            )
+            return (
+                "Task State lists files to modify that have not been changed in this turn: "
+                + ", ".join(missing)
+                + ". Your last reply described work without applying it. Apply the remaining changes now with "
+                "edit_file (or write_file for a new file), then give your final answer. If a listed file needs "
+                "no change, say why in the final answer."
+            )
+
         def after_tool(name: str, arguments: Any, result: str) -> None:
+            if name in {"edit_file", "write_file"} and isinstance(arguments, dict) and _tool_succeeded(result):
+                modified_paths.append(str(arguments.get("path", "")))
             if name == "web_search":
                 query = arguments.get("query", prompt) if isinstance(arguments, dict) else prompt
                 self.research_state_manager.record_search(str(query), result)
@@ -346,7 +411,16 @@ Implementation:
             on_event=on_event,
             emit_content=not workspace_required,
             on_tool_result=after_tool,
+            completion_check=completion_check,
         )
+        if state.files_to_modify and workspace_access:
+            missing = unapplied_targets()
+            trace.completion_check(
+                status="unresolved" if missing else "complete",
+                missing_files=missing,
+                files_to_modify=list(state.files_to_modify),
+                modified_files=list(dict.fromkeys(modified_paths)),
+            )
         return await self._finish_turn(
             runtime_result.answer,
             current_turn,

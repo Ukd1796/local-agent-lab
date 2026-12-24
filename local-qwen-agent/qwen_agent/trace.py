@@ -18,6 +18,7 @@ class TraceEventKind(StrEnum):
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
     TOOL_EVIDENCE = "tool_evidence"
+    COMPLETION_CHECK = "completion_check"
     RUN_FINISHED = "run_finished"
 
 
@@ -126,6 +127,8 @@ class RunTrace:
     finished_at: str | None = None
     user_prompt: str | None = None
     assistant_response: str | None = None
+    # Code, prompt, model and settings fingerprint (see qwen_agent.provenance).
+    run_context: dict[str, Any] = field(default_factory=dict)
     events: list[TraceEvent] = field(default_factory=list)
 
     _SENSITIVE_ARGUMENTS: ClassVar[set[str]] = {
@@ -151,6 +154,9 @@ class RunTrace:
         objective: str,
         current_subtask: str,
         constraints: list[str],
+        files_to_inspect: list[str] | None = None,
+        files_to_modify: list[str] | None = None,
+        files_to_avoid: list[str] | None = None,
         decision: str,
         confidence: float,
         decision_source: str = "model",
@@ -160,6 +166,9 @@ class RunTrace:
             objective=objective,
             current_subtask=current_subtask,
             constraints=constraints,
+            files_to_inspect=files_to_inspect or [],
+            files_to_modify=files_to_modify or [],
+            files_to_avoid=files_to_avoid or [],
             decision=decision,
             confidence=confidence,
             decision_source=decision_source,
@@ -173,6 +182,10 @@ class RunTrace:
             context_chars=context_chars,
             **metadata,
         )
+
+    def completion_check(self, *, status: str, missing_files: list[str], **data: Any) -> TraceEvent:
+        """Record whether Task State change targets were applied (nudged / complete / unresolved)."""
+        return self.emit(TraceEventKind.COMPLETION_CHECK, status=status, missing_files=missing_files, **data)
 
     def model_response(self, *, stage: str, **data: Any) -> TraceEvent:
         return self.emit(TraceEventKind.MODEL_RESPONSE, stage=stage, **data)

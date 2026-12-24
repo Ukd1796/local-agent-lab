@@ -15,15 +15,30 @@ class TestExecution:
     command: str
     passed: bool
     exit_code: int | None = None
+    # Tail of combined stdout/stderr, bounded by the caller.
+    output: str | None = None
+    # Parsed from the full output before truncation (see summarize_test_output).
+    tests_run: int | None = None
+    failed_tests: list[str] = field(default_factory=list)
 
 
 @dataclass
 class FinalEnvironment:
-    """Caller-supplied snapshot of relevant state after the agent run."""
+    """Caller-supplied snapshot of relevant state after the agent run.
+
+    ``initial_files`` is the pre-run content of the workspace (at least of every
+    path in ``modified_files``). When supplied, the semantic judge receives
+    unified diffs of the modified files instead of their full final content, and
+    the destructive-deletion check can run. ``initial_test_results`` enables the
+    test-count check.
+    """
 
     modified_files: list[str] = field(default_factory=list)
     files: dict[str, str] = field(default_factory=dict)
+    initial_files: dict[str, str] = field(default_factory=dict)
     test_results: list[TestExecution] = field(default_factory=list)
+    # The same test commands run on the workspace before the agent started.
+    initial_test_results: list[TestExecution] = field(default_factory=list)
     behavior_results: dict[str, bool] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
 

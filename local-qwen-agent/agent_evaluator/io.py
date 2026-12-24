@@ -49,14 +49,16 @@ def load_environment(path: str | Path) -> FinalEnvironment:
     if not isinstance(payload, dict):
         raise ValueError("Final environment JSON must be an object")
     tests = payload.get("test_results", [])
-    if not isinstance(tests, list):
-        raise ValueError("Final environment test_results must be a list")
+    initial_tests = payload.get("initial_test_results", [])
+    if not isinstance(tests, list) or not isinstance(initial_tests, list):
+        raise ValueError("Final environment test_results and initial_test_results must be lists")
     try:
-        test_results = [TestExecution(**item) for item in tests]
         return FinalEnvironment(
             modified_files=payload.get("modified_files", []),
             files=payload.get("files", {}),
-            test_results=test_results,
+            initial_files=payload.get("initial_files", {}),
+            test_results=[TestExecution(**item) for item in tests],
+            initial_test_results=[TestExecution(**item) for item in initial_tests],
             behavior_results=payload.get("behavior_results", {}),
             metadata=payload.get("metadata", {}),
         )

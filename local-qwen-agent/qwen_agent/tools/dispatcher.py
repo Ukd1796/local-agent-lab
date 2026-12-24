@@ -213,12 +213,17 @@ class ToolDispatcher:
         self.register_tool(
             name="write_file",
             description=(
-                "Create or replace a UTF-8 text file under the workspace root. Use only when the user asks to create or change files. "
-                "Inspect related files first, preserve existing behavior, and report every modified path."
+                "Create a new UTF-8 text file under the workspace root. Use only when the user asks to create or change files. "
+                "An existing file is refused unless overwrite is true; to change part of an existing file, use edit_file. "
+                "Python files must remain valid Python. Report every modified path."
             ),
             parameters={"type": "object", "properties": {
                 "path": {"type": "string", "description": "Destination path relative to the workspace root"},
                 "content": {"type": "string", "description": "Complete file contents"},
+                "overwrite": {
+                    "type": "boolean",
+                    "description": "Set true only to replace an entire existing file; defaults to false",
+                },
             }, "required": ["path", "content"]},
             handler=self.filesystem.write_file,
             workspace_only=True,
@@ -226,7 +231,9 @@ class ToolDispatcher:
         self.register_tool(
             name="edit_file",
             description=(
-                "Replace one exact text block in an existing workspace file. The old_text must match exactly once; otherwise no change is made. "
+                "Replace one exact text block in an existing workspace file. The old_text must match exactly once; otherwise no change is made "
+                "and the error shows the closest matching lines to copy from. To add code, use nearby existing lines as old_text and "
+                "repeat them in new_text with the addition. Python files must remain valid Python. "
                 "Use this for focused changes after reading the file."
             ),
             parameters={"type": "object", "properties": {
