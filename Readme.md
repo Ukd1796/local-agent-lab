@@ -1,3 +1,23 @@
+# Local AI Agent Toolkit
+
+Experimental agent runtime for reliable execution, not another generic agent framework.
+
+This project explores how to make local agents safer and easier to evaluate: bounded tool calling, typed execution traces, task state, evidence events, workspace restrictions and deterministic tests with fake models.
+
+## Recent pilot
+I compared Qwen3 8B and 14B on five tasks using deterministic checks and semantic review. Explanation tasks largely passed in no think mode, while the edit task failed. The experiments surfaced looping, over exploration, ungrounded completion claims, evaluator false positives and judge errors. This is a pilot failure analysis, not a model ranking.
+
+## What I am building next
+- Progress control: exploration budgets and repeated read detection
+- Safe write guards
+- Final answer grounding checks
+- Stronger open source model comparisons on the same tasks
+
+## Honest status
+Prototype. No independent claim evaluator yet, and web search snippets are not independently verified.
+
+---
+
 # Local Qwen Agent: Project Guide
 
 This document describes the current design, setup, and operating limits of the Local Qwen Agent. It is written for users and contributors evaluating the project as an open-source codebase.
