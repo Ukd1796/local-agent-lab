@@ -1,0 +1,8 @@
+# overwrite_guard: its write_file description sentence and its refusal.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[tool]
+write_file = "An existing file is refused unless overwrite is true; to change part of an existing file, use edit_file. "
+
+[text]
+error = "$path already exists ($lines lines); no changes made. Use edit_file to change part of it. Pass overwrite=true only to replace the entire file."

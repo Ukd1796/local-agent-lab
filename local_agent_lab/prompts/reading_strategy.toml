@@ -1,0 +1,27 @@
+# reading_strategy: focused-reading bullets and the follow-up after a truncated tool result.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[system.focused_reads]
+section = "workspace"
+after = "base.system.locate_files"
+text = '''
+- Do not start with an unrestricted read of a large source file. When a request names a Python function, method,
+  class, or test and its file, first use find_function_or_method on that file and symbol, then read the returned
+  line range. For a test or symbol that is not a Python definition, use search_files with the symbol and file
+  pattern, then read a focused range around the match. For integration questions, search for relevant references
+  before reading their surrounding code. Search results locate evidence; read the matching source before making
+  claims. Avoid rereading a whole file or scanning adjacent chunks to locate a symbol.'''
+
+[system.truncation]
+section = "workspace"
+before = "base.system.tool_failures"
+text = '''
+- If a result is truncated, use symbol lookup or search_files to find the relevant lines before another read.
+  Use narrower line ranges only when you already know the relevant location or the task truly requires whole-file
+  coverage. Do not treat truncation as an error or ask the user to do the follow-up.'''
+
+[text]
+follow_up = "The $tool tool returned a successful but truncated result; this is not an error. $next_step Do not ask the user to perform this follow-up."
+next_step_full_read = "Do not repeat the full-file read or scan adjacent chunks. For a named Python function, method, class, or test, call find_function_or_method with this path and symbol; for other test names or text, call search_files with a narrow file pattern. Then read only the matching line range. If the task truly requires the whole file, continue with bounded ranges after locating the relevant sections."
+next_step_range = "Use find_function_or_method or search_files to locate the exact relevant symbol before another read. If its location is already known, reduce this range and avoid overlapping adjacent chunks."
+next_step_search = "Use a narrower query or pattern to retrieve only the relevant matches."

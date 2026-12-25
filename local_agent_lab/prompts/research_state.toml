@@ -1,0 +1,7 @@
+# research_state: the evidence ledger message ($state is JSON).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+state_message = '''
+Research Evidence State (active task candidates; unverified; separate from conversation history):
+$state'''

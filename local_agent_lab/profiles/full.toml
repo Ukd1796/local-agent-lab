@@ -1,0 +1,14 @@
+name = "full"
+description = "Every scaffold. Reproduces the harness as it was before scaffolds were split out."
+scaffolds = [
+    "task_state",
+    "research_state",
+    "workspace_evidence",
+    "workspace_inventory",
+    "overwrite_guard",
+    "compile_guard",
+    "edit_hints",
+    "reading_strategy",
+    "completion_check",
+    "test_added_check",
+]

@@ -1,0 +1,7 @@
+# workspace_inventory: the per-turn file listing ($inventory is JSON).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+inventory = '''
+Fresh workspace inventory collected before this request:
+$inventory'''

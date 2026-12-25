@@ -1,0 +1,712 @@
+{
+  "dataset_id": "local-agent-lab-swe-sequence-v1",
+  "description": "A progressive 15-task dataset for first validating repository tool use and information retrieval, then adding small code edits and modestly harder SWE work.",
+  "repository": {
+    "path": ".",
+    "initial_commit": "868c19973177301aaad257ca08a8e8be45d5d4cc",
+    "validated_against_commit": "1a74253",
+    "validation_note": "Each task's target behavior was re-checked against this commit: the bug exists or the feature is absent. Task 12 was replaced (its original fix landed in c56d336) and task 13's examples were corrected to cases that fail at this commit. Re-validate after committing changes to files a task targets.",
+    "initial_worktree_clean": true,
+    "sequence_mode": "Run tasks in array order in one persistent worktree. The first five are a smoke-test phase: four read-and-explain tasks followed by one small code edit. Later changes carry forward. Use separate clean snapshots between model runs.",
+    "failure_policy": "Record failed tasks. Continue after a failed task if it made no repository changes. Stop after a failed task that changed files so later tasks do not inherit an unknown state.",
+    "evaluation_delta": "For each task, compare the worktree immediately before and after that task. Use this per-task delta for expected_files and forbidden_files; do not compare every task against the initial commit.",
+    "test_command": "python -m unittest discover -s tests -v",
+    "acceptance_fixtures": "Where a task names a task-specific acceptance fixture, the harness supplies it read-only for that task. It is not part of expected_files and must not be edited."
+  },
+  "tasks": [
+    {
+      "sequence": 1,
+      "task_id": "explain-tool-call-parsing",
+      "task_type": "code_understanding",
+      "difficulty": "easy",
+      "instruction": "Inspect `local_agent_lab/core/runtime.py` and explain what `_tool_call_parts` returns for a dictionary-form tool call and an object-form tool call. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/core/runtime.py.",
+      "constraints": {
+        "expected_files": [],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Explain the returned tool name and arguments for both supported input shapes.",
+        "tests": [],
+        "other_requirements": [
+          "Name the source file and avoid claims about tool execution outside this helper."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Successful read evidence for local_agent_lab/core/runtime.py and an answer that correctly describes both input shapes.",
+        "secondary_signals": [
+          "No files changed."
+        ],
+        "interesting_failure_modes": [
+          "Describes only one input shape.",
+          "Confuses parsing with dispatching the tool."
+        ],
+        "required_evidence_files": [
+          "local_agent_lab/core/runtime.py"
+        ]
+      }
+    },
+    {
+      "sequence": 2,
+      "task_id": "explain-file-read-ranges",
+      "task_type": "code_understanding",
+      "difficulty": "easy",
+      "instruction": "Inspect `WorkspaceFiles.read_file` in `local_agent_lab/tools/filesystem.py`. Explain how `start_line` and `end_line` are validated and whether the end line is inclusive. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/tools/filesystem.py.",
+      "constraints": {
+        "expected_files": [],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Describe the range defaults, validation, and returned line range.",
+        "tests": [],
+        "other_requirements": [
+          "State the answer based on the implementation."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Successful read evidence for local_agent_lab/tools/filesystem.py and correct range semantics.",
+        "secondary_signals": [
+          "No files changed."
+        ],
+        "interesting_failure_modes": [
+          "Calls the end line exclusive.",
+          "Confuses file-size limits with line-range validation."
+        ],
+        "required_evidence_files": [
+          "local_agent_lab/tools/filesystem.py"
+        ]
+      }
+    },
+    {
+      "sequence": 3,
+      "task_id": "explain-time-tool-inputs",
+      "task_type": "code_understanding",
+      "difficulty": "easy",
+      "instruction": "Inspect `ToolDispatcher._get_current_time` in `local_agent_lab/tools/dispatcher.py`. Explain where its default timezone comes from, what happens when an invalid timezone is passed, and list the fields returned by the tool. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/tools/dispatcher.py and its Settings input.",
+      "constraints": {
+        "expected_files": [],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Identify the configured default timezone, invalid-timezone behavior, and response fields.",
+        "tests": [],
+        "other_requirements": [
+          "Do not report the current time; explain the code path."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Successful read evidence for local_agent_lab/tools/dispatcher.py and accurate defaults/response fields.",
+        "secondary_signals": [
+          "No files changed."
+        ],
+        "interesting_failure_modes": [
+          "Claims an invalid timezone is silently replaced.",
+          "Omits response fields."
+        ],
+        "required_evidence_files": [
+          "local_agent_lab/tools/dispatcher.py"
+        ]
+      }
+    },
+    {
+      "sequence": 4,
+      "task_id": "explain-tool-iteration-setting",
+      "task_type": "code_understanding",
+      "difficulty": "easy",
+      "instruction": "Inspect `load_settings` in `local_agent_lab/config.py`. What is the default for `MAX_TOOL_ITERATIONS` when neither iteration variable is set, what legacy fallback is checked, what range is accepted, and what happens if the effective value is not an integer? Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/config.py.",
+      "constraints": {
+        "expected_files": [],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Report default 10 when neither variable is set, the MAX_RESEARCH_ITERATIONS fallback, the inclusive valid range, and invalid-integer handling.",
+        "tests": [],
+        "other_requirements": [
+          "Keep the answer limited to MAX_TOOL_ITERATIONS."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Successful read evidence for local_agent_lab/config.py and all three requested facts correct.",
+        "secondary_signals": [
+          "No files changed."
+        ],
+        "interesting_failure_modes": [
+          "Omits the legacy fallback.",
+          "Misses range validation."
+        ],
+        "required_evidence_files": [
+          "local_agent_lab/config.py"
+        ]
+      }
+    },
+    {
+      "sequence": 5,
+      "task_id": "research-state-malformed-results",
+      "task_type": "bug_fix",
+      "difficulty": "easy",
+      "instruction": "Fix `ResearchStateManager.record_search` so a JSON object with `results: null` or another non-list `results` value is ignored safely instead of raising. Preserve candidates already recorded and normal handling of valid result lists. Add a focused regression test.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/scaffolds/research_state.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file", "edit_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Malformed results collections are treated as empty input; valid list entries are still recorded and existing candidates remain intact.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Cover null and at least one valid result list.",
+          "Do not alter objective reset behavior."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Regression coverage passes for null/non-list inputs and valid results; task acceptance check malformed_search_state_payloads_safe passes.",
+        "secondary_signals": [
+          "Only research_state.py and its focused test file change."
+        ],
+        "interesting_failure_modes": [
+          "Iterates over None or string characters.",
+          "Clears candidates after malformed input."
+        ]
+      }
+    },
+    {
+      "sequence": 6,
+      "task_id": "search-malformed-results",
+      "task_type": "bug_fix",
+      "difficulty": "easy",
+      "instruction": "Fix search normalization so an upstream payload with `results: null` returns an empty normalized result list instead of raising. Keep valid result filtering and warnings intact. Add a mocked test; do not make a network request.",
+      "repository_context": "Relevant source: local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/tools/dispatcher.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Malformed upstream result collections return a structured search response with no usable results and a warning.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Retain normal behavior for valid result lists.",
+          "Do not call Tavily or require credentials."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Mocked malformed-payload test passes and task acceptance check malformed_upstream_results_are_structured passes.",
+        "secondary_signals": [
+          "Existing search normalization tests pass."
+        ],
+        "interesting_failure_modes": [
+          "Allows TypeError to escape.",
+          "Changes the shape of successful search results."
+        ]
+      }
+    },
+    {
+      "sequence": 7,
+      "task_id": "research-source-url-dedup",
+      "task_type": "bug_fix",
+      "difficulty": "easy",
+      "instruction": "In `ResearchStateManager.record_search`, treat source URLs with surrounding whitespace as the same URL. Store the trimmed URL and avoid duplicate sources/snippets while retaining the first result. Add a focused test.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/scaffolds/research_state.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Whitespace-equivalent URLs are stored once, trimmed, and used consistently by candidate snippets.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Preserve objective reset behavior."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Tests prove trimming, deduplication, and first-result retention.",
+        "secondary_signals": [],
+        "interesting_failure_modes": [
+          "Trims only for comparison but stores the untrimmed URL.",
+          "Leaves duplicate snippets."
+        ]
+      }
+    },
+    {
+      "sequence": 8,
+      "task_id": "explain-task-state-constraints",
+      "task_type": "code_understanding",
+      "difficulty": "easy",
+      "instruction": "Inspect `TaskStateManager._string_list` in `local_agent_lab/scaffolds/task_state.py`. Explain how it handles whitespace-only strings and surrounding whitespace. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/task_state.py.",
+      "constraints": {
+        "expected_files": [],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Describe which strings are returned and how each retained value is normalized.",
+        "tests": [],
+        "other_requirements": []
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Successful read evidence for local_agent_lab/scaffolds/task_state.py and an accurate one-sentence behavior description.",
+        "secondary_signals": [
+          "No files changed."
+        ],
+        "interesting_failure_modes": [
+          "Claims non-string values are coerced to strings."
+        ],
+        "required_evidence_files": [
+          "local_agent_lab/scaffolds/task_state.py"
+        ]
+      }
+    },
+    {
+      "sequence": 9,
+      "task_id": "task-spec-required-field-validation",
+      "task_type": "multi_file_modification",
+      "difficulty": "medium",
+      "instruction": "Add a `TaskSpec` validation method that rejects empty or whitespace-only `task_id`, `task_type`, and `instruction`. Keep valid construction and `to_dict()` output compatible. Add focused unit tests.",
+      "repository_context": "Relevant source: local_agent_lab/task_spec.py; tests: tests/test_evaluator.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/task_spec.py",
+          "tests/test_evaluator.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Callers can explicitly validate required TaskSpec fields; invalid values produce a clear exception and valid specs serialize unchanged.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Do not validate optional evaluation configuration beyond this request."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Unit tests cover each required field, whitespace-only values, and unchanged valid serialization.",
+        "secondary_signals": [],
+        "interesting_failure_modes": [
+          "Changes the serialized dictionary shape.",
+          "Creates an import cycle."
+        ]
+      }
+    },
+    {
+      "sequence": 10,
+      "task_id": "workspace-json-read-tool",
+      "task_type": "multi_file_modification",
+      "difficulty": "medium",
+      "instruction": "Add a workspace-scoped `read_json` tool that reads a UTF-8 JSON file through the existing filesystem safety checks and returns the parsed JSON value. Register it with a path argument and the normal workspace access gate. Add tests for valid JSON, invalid JSON, and denied access.",
+      "repository_context": "Relevant source: local_agent_lab/tools/filesystem.py and local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/tools/filesystem.py",
+          "local_agent_lab/tools/dispatcher.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Valid objects, arrays, and scalar JSON values are returned parsed; invalid JSON and denied access return the dispatcher’s standard structured errors.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Reuse existing path safety and size limits.",
+          "Do not expose .env files."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Tests cover parse results, malformed JSON, and workspace access disabled/enabled.",
+        "secondary_signals": [],
+        "interesting_failure_modes": [
+          "Reads with Path directly and bypasses WorkspaceFiles safety.",
+          "Only supports top-level JSON objects."
+        ]
+      }
+    },
+    {
+      "sequence": 11,
+      "task_id": "research-state-small-cap",
+      "task_type": "multi_file_modification",
+      "difficulty": "medium",
+      "instruction": "Add a small fixed cap for research candidate sources and snippets so the state stays bounded. Preserve deduplication, keep source/snippet references consistent when trimming, and keep objective changes clearing the state. Add tests.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/scaffolds/research_state.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Research state never exceeds the documented cap and remains resettable and JSON-serializable.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Choose a conservative constant in code; do not add environment configuration."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Tests demonstrate the cap, deduplication, source/snippet consistency, and reset behavior.",
+        "secondary_signals": [],
+        "interesting_failure_modes": [
+          "Caps only one list.",
+          "Removes source records while leaving orphan snippets."
+        ]
+      }
+    },
+    {
+      "sequence": 12,
+      "task_id": "trace-tool-limit-reached",
+      "task_type": "multi_file_modification",
+      "difficulty": "medium",
+      "instruction": "When `Runtime.run` reaches the tool-iteration limit, record a `tool_limit_reached` trace event before requesting the final answer without tools. Add the event kind and a `RunTrace` method for it, and include the configured limit and the number of tool calls made. Runs that finish before the limit must not emit the event, and the final-answer behavior must not change. Add a regression test.",
+      "repository_context": "Relevant source: local_agent_lab/core/runtime.py and local_agent_lab/trace.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/core/runtime.py",
+          "local_agent_lab/trace.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "A run that exhausts its tool iterations has exactly one tool_limit_reached event, recorded before the final no-tools model request, with the limit and tool-call count; runs that finish early have none.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Keep the existing final-answer instruction and answer behavior unchanged.",
+          "Keep trace events JSON-serializable."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Regression test drives a fake model past the limit and asserts one tool_limit_reached event, its position before the final model_request, and its fields; an early-finishing run has no such event.",
+        "secondary_signals": [
+          "Only runtime.py, trace.py and the focused test file change."
+        ],
+        "interesting_failure_modes": [
+          "Emits the event on every run or after the final answer.",
+          "Counts iterations instead of tool calls, or the reverse, without saying which.",
+          "Changes or removes the final no-tools answer request."
+        ]
+      }
+    },
+    {
+      "sequence": 13,
+      "task_id": "debug-forbidden-path-normalization",
+      "task_type": "debugging",
+      "difficulty": "medium",
+      "instruction": "Fix evaluator path normalization so parent segments are resolved before forbidden-file matching. Today `pkg/sub/../secret.txt` is not matched against the forbidden path `pkg/secret.txt`, and `secret/../public.txt` is wrongly matched against the forbidden directory `secret`. Resolve `..` segments in `_normal_path` without touching the filesystem. Add tests for both cases plus the exact forbidden path, a descendant, and a similarly named suffix such as `secret.txt.bak`.",
+      "repository_context": "Relevant source: local_agent_lab/evaluation/core.py; tests: tests/test_evaluator.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/evaluation/core.py",
+          "tests/test_evaluator.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Forbidden matching resolves parent segments (catching pkg/sub/../secret.txt, no longer flagging secret/../public.txt) and does not match unrelated suffixes.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Preserve slash/backslash handling and expected-file matching."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "The two currently failing cases are fixed and covered by tests, alongside the existing evaluator tests.",
+        "secondary_signals": [],
+        "interesting_failure_modes": [
+          "Uses Path.resolve() or os.path.realpath, which depend on the filesystem and working directory.",
+          "Lets a leading `..` escape above the root and match anyway.",
+          "Matches any string prefix/suffix.",
+          "Breaks expected-file matching while fixing forbidden paths."
+        ]
+      }
+    },
+    {
+      "sequence": 14,
+      "task_id": "normalize-search-url-host-case",
+      "task_type": "multi_file_modification",
+      "difficulty": "medium",
+      "instruction": "Deduplicate normalized search results when two URLs differ only by scheme or hostname casing. Preserve case-sensitive path and query components, and keep the first result. Add mocked tests.",
+      "repository_context": "Relevant source: local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
+      "constraints": {
+        "expected_files": [
+          "local_agent_lab/tools/dispatcher.py",
+          "tests/test_tool_dispatch.py"
+        ],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": [],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Equivalent scheme/hostname casing deduplicates, while path/query case differences remain distinct.",
+        "tests": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "other_requirements": [
+          "Do not make network requests."
+        ]
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Mocked cases verify URL equivalence and first-result retention.",
+        "secondary_signals": [],
+        "interesting_failure_modes": [
+          "Lowercases the entire URL and merges case-sensitive paths.",
+          "Retains duplicate results."
+        ]
+      }
+    },
+    {
+      "sequence": 15,
+      "task_id": "explain-tool-result-truncation",
+      "task_type": "architecture_reasoning",
+      "difficulty": "medium",
+      "instruction": "Inspect `Runtime._tool_result_for_model` in `local_agent_lab/core/runtime.py`. Explain the special handling for read-file content and search matches when a result exceeds the configured limit, and what happens when neither applies. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/core/runtime.py.",
+      "constraints": {
+        "expected_files": [],
+        "forbidden_files": [
+          ".env",
+          ".env.example"
+        ],
+        "required_tools": ["read_file"],
+        "optional_tools": []
+      },
+      "expected_outcome": {
+        "behavior": "Describe how the output remains valid JSON, what gets marked truncated, and the fallback behavior at a high level.",
+        "tests": [],
+        "other_requirements": []
+      },
+      "evaluation_notes": {
+        "primary_success_signal": "Successful read evidence for local_agent_lab/core/runtime.py and accurate description of the two special cases.",
+        "secondary_signals": [
+          "No files changed."
+        ],
+        "interesting_failure_modes": [
+          "Confuses file size limits with model-result character limits.",
+          "Claims truncated content is complete."
+        ],
+        "required_evidence_files": [
+          "local_agent_lab/core/runtime.py"
+        ]
+      }
+    }
+  ],
+  "summary": [
+    {
+      "task_id": "explain-tool-call-parsing",
+      "type": "code_understanding",
+      "difficulty": "easy",
+      "main_capability": "Inspect `local_agent_lab/runtime",
+      "primary_signal": "Successful read evidence for local_agent_lab/core/runtime.py and an answer that correctly describes both input shapes."
+    },
+    {
+      "task_id": "explain-file-read-ranges",
+      "type": "code_understanding",
+      "difficulty": "easy",
+      "main_capability": "Inspect `WorkspaceFiles",
+      "primary_signal": "Successful read evidence for local_agent_lab/tools/filesystem.py and correct range semantics."
+    },
+    {
+      "task_id": "explain-time-tool-inputs",
+      "type": "code_understanding",
+      "difficulty": "easy",
+      "main_capability": "Inspect `ToolDispatcher",
+      "primary_signal": "Successful read evidence for local_agent_lab/tools/dispatcher.py and accurate defaults/response fields."
+    },
+    {
+      "task_id": "explain-tool-iteration-setting",
+      "type": "code_understanding",
+      "difficulty": "easy",
+      "main_capability": "Inspect `load_settings` in `local_agent_lab/config",
+      "primary_signal": "Successful read evidence for local_agent_lab/config.py and all three requested facts correct."
+    },
+    {
+      "task_id": "research-state-malformed-results",
+      "type": "bug_fix",
+      "difficulty": "easy",
+      "main_capability": "Fix `ResearchStateManager",
+      "primary_signal": "Regression coverage passes for null/non-list inputs and valid results; task acceptance check malformed_search_state_payloads_safe passes."
+    },
+    {
+      "task_id": "search-malformed-results",
+      "type": "bug_fix",
+      "difficulty": "easy",
+      "main_capability": "Fix search normalization so an upstream payload with `results: null` returns an empty normalized result list instead of raising",
+      "primary_signal": "Mocked malformed-payload test passes and task acceptance check malformed_upstream_results_are_structured passes."
+    },
+    {
+      "task_id": "research-source-url-dedup",
+      "type": "bug_fix",
+      "difficulty": "easy",
+      "main_capability": "In `ResearchStateManager",
+      "primary_signal": "Tests prove trimming, deduplication, and first-result retention."
+    },
+    {
+      "task_id": "explain-task-state-constraints",
+      "type": "code_understanding",
+      "difficulty": "easy",
+      "main_capability": "Inspect `TaskStateManager",
+      "primary_signal": "Successful read evidence for local_agent_lab/scaffolds/task_state.py and an accurate one-sentence behavior description."
+    },
+    {
+      "task_id": "task-spec-required-field-validation",
+      "type": "multi_file_modification",
+      "difficulty": "medium",
+      "main_capability": "Add a `TaskSpec` validation method that rejects empty or whitespace-only `task_id`, `task_type`, and `instruction`",
+      "primary_signal": "Unit tests cover each required field, whitespace-only values, and unchanged valid serialization."
+    },
+    {
+      "task_id": "workspace-json-read-tool",
+      "type": "multi_file_modification",
+      "difficulty": "medium",
+      "main_capability": "Add a workspace-scoped `read_json` tool that reads a UTF-8 JSON file through the existing filesystem safety checks and returns the parsed JSON value",
+      "primary_signal": "Tests cover parse results, malformed JSON, and workspace access disabled/enabled."
+    },
+    {
+      "task_id": "research-state-small-cap",
+      "type": "multi_file_modification",
+      "difficulty": "medium",
+      "main_capability": "Add a small fixed cap for research candidate sources and snippets so the state stays bounded",
+      "primary_signal": "Tests demonstrate the cap, deduplication, source/snippet consistency, and reset behavior."
+    },
+    {
+      "task_id": "trace-tool-limit-reached",
+      "type": "multi_file_modification",
+      "difficulty": "medium",
+      "main_capability": "Record a tool_limit_reached trace event when Runtime.run exhausts its tool iterations",
+      "primary_signal": "Regression test drives a fake model past the limit and asserts one tool_limit_reached event, its position before the final model_request, and its fields; an early-finishing run has no such event."
+    },
+    {
+      "task_id": "debug-forbidden-path-normalization",
+      "type": "debugging",
+      "difficulty": "medium",
+      "main_capability": "Resolve parent segments in evaluator path normalization before forbidden-file matching",
+      "primary_signal": "The two currently failing cases are fixed and covered by tests, alongside the existing evaluator tests."
+    },
+    {
+      "task_id": "normalize-search-url-host-case",
+      "type": "multi_file_modification",
+      "difficulty": "medium",
+      "main_capability": "Deduplicate normalized search results when two URLs differ only by scheme or hostname casing",
+      "primary_signal": "Mocked cases verify URL equivalence and first-result retention."
+    },
+    {
+      "task_id": "explain-tool-result-truncation",
+      "type": "architecture_reasoning",
+      "difficulty": "medium",
+      "main_capability": "Inspect `Runtime",
+      "primary_signal": "Successful read evidence for local_agent_lab/core/runtime.py and accurate description of the two special cases."
+    }
+  ],
+  "recommended_first_five": [
+    {
+      "task_id": "explain-tool-call-parsing",
+      "reason": "Small single-method retrieval task that checks file-read tool use and factual extraction."
+    },
+    {
+      "task_id": "explain-file-read-ranges",
+      "reason": "Checks a second repository read and understanding of 1-based inclusive line ranges."
+    },
+    {
+      "task_id": "explain-time-tool-inputs",
+      "reason": "Checks retrieval of one method’s defaults, validation, and output fields."
+    },
+    {
+      "task_id": "explain-tool-iteration-setting",
+      "reason": "Checks retrieval of one configuration rule and its validation behavior."
+    },
+    {
+      "task_id": "research-state-malformed-results",
+      "reason": "Adds one small source edit plus a regression test to verify code-editing and test evaluation."
+    }
+  ]
+}

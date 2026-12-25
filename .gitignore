@@ -44,3 +44,10 @@ pip-wheel-metadata/
 .vscode/mcp.json
 .DS_Store
 Thumbs.db
+
+# Agent traces and experiment outputs (kept local; publish curated runs separately)
+traces/
+experiment_runs/
+
+# Local Claude Code configuration
+.claude/

@@ -1,0 +1,3 @@
+name = "minimal"
+description = "The base harness only: the model loop, plain tools, bounded tool results and the tool limit. No scaffolds."
+scaffolds = []

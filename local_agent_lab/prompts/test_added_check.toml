@@ -1,0 +1,8 @@
+# test_added_check: the reminder when an edited test file gains no collected test. One `item` per file, joined by spaces, then `suffix`.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+item = "$path was edited but no new test will be collected (collected tests before: $before, after: $after). $where"
+with_classes = "Test classes in this file: $classes. unittest only runs methods whose names start with `test` inside a class that subclasses unittest.TestCase; helper classes and nested functions are not collected, and a repeated method name replaces the earlier test."
+without_classes = "Tests are collected from top-level functions whose names start with `test`; nested functions are not collected, and a repeated name replaces the earlier test."
+suffix = " Add the new test where it will be collected: use read_file with start_line/end_line near the end of the right class (or search_files for it) to see its last lines, then edit_file anchored on those lines. If no new test is needed, say why in the final answer."
