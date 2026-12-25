@@ -49,5 +49,5 @@ Thumbs.db
 traces/
 experiment_runs/
 
-# Personal Claude Code settings (shared agents in .claude/agents/ are tracked)
-.claude/settings.local.json
+# Local Claude Code configuration
+.claude/
