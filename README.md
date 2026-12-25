@@ -19,10 +19,10 @@ This project explores how to make local agents safer and easier to evaluate: bou
 I compared Qwen3 8B and 14B on five tasks using deterministic checks and semantic review. Explanation tasks largely passed in no think mode, while the edit task failed. The experiments surfaced looping, over exploration, ungrounded completion claims, evaluator false positives and judge errors. This is a pilot failure analysis, not a model ranking.
 
 ## What I am building next
-- Progress control: exploration budgets and repeated read detection
-- Safe write guards
-- Final answer grounding checks
-- Stronger open source model comparisons on the same tasks
+- Repeatable one-variable ablations with repeats/seeds, so harness effects are measured rather than single-run leads
+- Evaluator trust and grounding: fewer false positives, and final answers checked against evidence. Progress control, write guards and completion checks already exist as switchable scaffolds; measuring and hardening them comes next
+- Tasks on external repositories, beyond the lab-v1 suite on this repository
+- Stronger/bigger open-weight models on the same tasks, and hosted serving comparisons later (the current adapter is Ollama; hosted/vLLM support does not exist yet)
 
 ## Honest status
 Prototype. No independent claim evaluator yet, and web search snippets are not independently verified.
