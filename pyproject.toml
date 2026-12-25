@@ -27,8 +27,8 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/Ukd1796/local-ai-agent-toolkit"
-Issues = "https://github.com/Ukd1796/local-ai-agent-toolkit/issues"
+Repository = "https://github.com/Ukd1796/local-agent-lab"
+Issues = "https://github.com/Ukd1796/local-agent-lab/issues"
 
 [project.scripts]
 agent-lab = "local_agent_lab.cli:main"
