@@ -1,0 +1,36 @@
+diff --git a/local_agent_lab/scaffolds/research_state.py b/local_agent_lab/scaffolds/research_state.py
+index 89663ea..618cd00 100644
+--- a/local_agent_lab/scaffolds/research_state.py
++++ b/local_agent_lab/scaffolds/research_state.py
+@@ -38,6 +38,8 @@ class ResearchStateManager:
+         except (TypeError, json.JSONDecodeError):
+             payload = {}
+         results = payload.get("results", []) if isinstance(payload, dict) else []
++        if not isinstance(results, list):
++            results = []  # A null or non-list results value carries no candidates.
+         for item in results:
+             if not isinstance(item, dict) or not item.get("url"):
+                 continue
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..1f5f786 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,18 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class ResearchStateMalformedResultsTests(unittest.TestCase):
++    def test_non_list_results_are_ignored_and_keep_existing_candidates(self):
++        research = ResearchStateManager()
++        research.record_search("valid", json.dumps({"results": [
++            {"title": "Kept", "url": "https://example.test/a", "snippet": "kept snippet"},
++        ]}))
++        before = json.dumps(research.state.__dict__, sort_keys=True)
++        for payload in ({"results": None}, {"results": "text"}, {"results": {"url": "x"}}):
++            research.record_search("bad", json.dumps(payload))
++        self.assertEqual(json.dumps(research.state.__dict__, sort_keys=True), before)
++        self.assertEqual(research.state.candidate_sources, [{"title": "Kept", "url": "https://example.test/a"}])
++
++
+ if __name__ == "__main__":
+     unittest.main()

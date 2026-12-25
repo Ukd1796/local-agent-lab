@@ -1,0 +1,64 @@
+diff --git a/local_agent_lab/tools/dispatcher.py b/local_agent_lab/tools/dispatcher.py
+index 1487449..148e669 100644
+--- a/local_agent_lab/tools/dispatcher.py
++++ b/local_agent_lab/tools/dispatcher.py
+@@ -14,6 +14,7 @@ from dataclasses import dataclass
+ from datetime import datetime
+ from email.utils import parsedate_to_datetime
+ from typing import Any
++from urllib.parse import urlsplit, urlunsplit
+ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+ 
+ from ..config import Settings
+@@ -33,6 +34,12 @@ CALCULATOR_OPERATORS = {
+     ast.Pow: operator.pow,
+ }
+ 
++def _url_key(url: str) -> str:
++    """A URL with its scheme and hostname lowercased; path and query keep their case."""
++    parts = urlsplit(url)
++    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment))
++
++
+ def _normalized_results(raw_results: list[Any], limit: int) -> list[dict[str, str | None]]:
+     normalized = []
+     seen: set[str] = set()
+@@ -41,9 +48,10 @@ def _normalized_results(raw_results: list[Any], limit: int) -> list[dict[str, st
+             continue
+         url = str(item.get("url") or "").strip()
+         title = " ".join(str(item.get("title") or "").split())
+-        if not url or not title or url in seen:
++        key = _url_key(url)
++        if not url or not title or key in seen:
+             continue
+-        seen.add(url)
++        seen.add(key)
+         published = item.get("published_date")
+         if isinstance(published, str) and published:
+             try:
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..48e14cf 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,21 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class SearchUrlCaseTests(unittest.TestCase):
++    def test_scheme_and_host_case_deduplicate_but_path_and_query_case_do_not(self):
++        from unittest.mock import patch
++        from local_agent_lab.tools.dispatcher import _search
++
++        payload = {"results": [
++            {"title": "First", "url": "https://Example.COM/Path?Q=1"},
++            {"title": "Same", "url": "HTTPS://example.com/Path?Q=1"},
++            {"title": "Path case", "url": "https://example.com/path?Q=1"},
++            {"title": "Query case", "url": "https://example.com/Path?q=1"},
++        ]}
++        with patch("local_agent_lab.tools.dispatcher.search_tavily", return_value=payload):
++            result = _search("query", 5, None, None)
++        self.assertEqual([item["title"] for item in result["results"]], ["First", "Path case", "Query case"])
++
++
+ if __name__ == "__main__":
+     unittest.main()

@@ -1,0 +1,21 @@
+# lab-v1: tasks on this repository's own code, pinned to the commit they were validated against.
+# Check them with `agent-lab suite validate lab-v1`.
+name = "lab-v1"
+description = "15 tasks on this repository: read-only questions that test retrieval and tool use, then small bug fixes and features with regression tests. Every task runs independently."
+kind = "folder"
+default_set = "smoke"
+
+[repository]
+source = "../.."                 # this repository (relative to this folder)
+commit = "50d4c6194f3b95a0709a78e1feadc6755badca73"
+# Not part of any task: the old task file (its notes would hint at answers), and the lab's golden
+# snapshot tests, which a correct fix to a tool, event or prompt task would fail by design.
+exclude = ["datasets", "tests/test_golden_behaviour.py", "tests/golden"]
+
+[tests]
+command = "python -m unittest discover -s tests -v"
+
+[sets]
+smoke = ["explain-tool-call-parsing", "explain-file-read-ranges", "explain-time-tool-inputs", "explain-tool-iteration-setting", "research-state-malformed-results"]                # four read-and-explain tasks, then one small edit
+read_only = ["explain-tool-call-parsing", "explain-file-read-ranges", "explain-time-tool-inputs", "explain-tool-iteration-setting", "explain-task-state-constraints", "explain-tool-result-truncation"]
+edits = ["research-state-malformed-results", "search-malformed-results", "research-source-url-dedup", "task-spec-required-field-validation", "workspace-json-read-tool", "research-state-small-cap", "trace-tool-limit-reached", "debug-forbidden-path-normalization", "normalize-search-url-host-case"]

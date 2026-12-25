@@ -1,0 +1,17 @@
+type = "bug_fix"
+difficulty = "easy"
+order = 7
+
+instruction = "In `ResearchStateManager.record_search`, treat source URLs with surrounding whitespace as the same URL. Store the trimmed URL and avoid duplicate sources/snippets while retaining the first result. Add a focused test."
+context = "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py."
+constraints = ["Preserve objective reset behavior."]
+
+[expect]
+behavior = "Whitespace-equivalent URLs are stored once, trimmed, and used consistently by candidate snippets."
+files = ["local_agent_lab/scaffolds/research_state.py", "tests/test_tool_dispatch.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Tests prove trimming, deduplication, and first-result retention."
+failure_modes = ["Trims only for comparison but stores the untrimmed URL.", "Leaves duplicate snippets."]

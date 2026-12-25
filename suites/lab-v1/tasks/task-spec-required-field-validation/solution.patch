@@ -1,0 +1,47 @@
+diff --git a/local_agent_lab/task_spec.py b/local_agent_lab/task_spec.py
+index 084570f..f10c2b9 100644
+--- a/local_agent_lab/task_spec.py
++++ b/local_agent_lab/task_spec.py
+@@ -17,6 +17,13 @@ class TaskSpec:
+     expected_outcome: str = ""
+     evaluation_config: dict[str, Any] = field(default_factory=dict)
+ 
++    def validate(self) -> None:
++        """Raise ValueError if task_id, task_type or instruction is empty or whitespace-only."""
++        for name in ("task_id", "task_type", "instruction"):
++            value = getattr(self, name)
++            if not isinstance(value, str) or not value.strip():
++                raise ValueError(f"TaskSpec.{name} must be a non-empty string")
++
+     def to_dict(self) -> dict[str, Any]:
+         """Return a JSON-friendly dictionary for storage or a future evaluator."""
+         return asdict(self)
+diff --git a/tests/test_evaluator.py b/tests/test_evaluator.py
+index 0e10a64..178cf7c 100644
+--- a/tests/test_evaluator.py
++++ b/tests/test_evaluator.py
+@@ -371,5 +371,24 @@ class EvaluatorTests(unittest.TestCase):
+         self.assertEqual(loaded["run_id"], "run-1")
+ 
+ 
++class TaskSpecValidationTests(unittest.TestCase):
++    def test_required_fields_must_not_be_blank(self):
++        from local_agent_lab.task_spec import TaskSpec
++
++        for field_name in ("task_id", "task_type", "instruction"):
++            for blank in ("", "   "):
++                values = {"task_id": "t", "task_type": "bug_fix", "instruction": "Do it.", field_name: blank}
++                with self.subTest(field=field_name, value=blank), self.assertRaises(ValueError):
++                    TaskSpec(**values).validate()
++
++    def test_valid_spec_validates_and_serializes_unchanged(self):
++        from local_agent_lab.task_spec import TaskSpec
++
++        spec = TaskSpec("t", "bug_fix", "Do it.")
++        before = spec.to_dict()
++        spec.validate()
++        self.assertEqual(spec.to_dict(), before)
++
++
+ if __name__ == "__main__":
+     unittest.main()

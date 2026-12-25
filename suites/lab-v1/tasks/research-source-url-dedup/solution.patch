@@ -1,0 +1,44 @@
+diff --git a/local_agent_lab/scaffolds/research_state.py b/local_agent_lab/scaffolds/research_state.py
+index 89663ea..67ed76b 100644
+--- a/local_agent_lab/scaffolds/research_state.py
++++ b/local_agent_lab/scaffolds/research_state.py
+@@ -39,10 +39,13 @@ class ResearchStateManager:
+             payload = {}
+         results = payload.get("results", []) if isinstance(payload, dict) else []
+         for item in results:
+-            if not isinstance(item, dict) or not item.get("url"):
++            if not isinstance(item, dict):
+                 continue
+-            source = {key: str(item.get(key) or "") for key in ("title", "url")}
+-            if source not in self.state.candidate_sources:
++            url = str(item.get("url") or "").strip()
++            if not url:
++                continue
++            source = {"title": str(item.get("title") or ""), "url": url}
++            if all(existing["url"] != url for existing in self.state.candidate_sources):
+                 self.state.candidate_sources.append(source)
+             snippet = str(item.get("snippet") or "").strip()
+             candidate = {"text": snippet, "source": source["url"], "query": query}
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..ed1f4a3 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,18 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class ResearchSourceUrlDedupTests(unittest.TestCase):
++    def test_urls_differing_only_by_surrounding_whitespace_are_one_source(self):
++        research = ResearchStateManager()
++        research.record_search("first", json.dumps({"results": [
++            {"title": "First", "url": "  https://example.test/a ", "snippet": "same text"},
++        ]}))
++        research.record_search("first", json.dumps({"results": [
++            {"title": "First", "url": "https://example.test/a", "snippet": "same text"},
++        ]}))
++        self.assertEqual(research.state.candidate_sources, [{"title": "First", "url": "https://example.test/a"}])
++        self.assertEqual([item["source"] for item in research.state.candidate_snippets], ["https://example.test/a"])
++
++
+ if __name__ == "__main__":
+     unittest.main()

@@ -47,8 +47,8 @@ so it is not yet a measured effect. Producing measured effects like this is what
 | Scaffolds | `local_agent_lab/scaffolds/` | Optional help you can switch on and off: task state, completion checks, edit guards, reading guidance and more |
 | Profiles | `local_agent_lab/profiles/`, `profiles/` | Named setups (scaffolds, options, settings) for a model; auto-selected by model name |
 | Evaluator | `local_agent_lab/evaluation/` | Scores a saved trace against a task: tests, diffs, destructive-edit checks, tool use, an optional LLM judge |
-| Experiments | `agent-lab experiment` | Runs dataset tasks in clean repository snapshots, then writes traces, evaluations and comparisons |
-| Dataset | `datasets/swe_tasks_v1.json` | 15 progressive tasks on this repository, from read-only questions to edits with regression tests |
+| Experiments | `agent-lab experiment` | Runs a suite's tasks, each on a fresh workspace, then writes traces, evaluations and comparisons |
+| Task suites | `suites/`, `local_agent_lab/suites/` | Tasks as folders, with hidden checks and reference solutions; `lab-v1` has 15 tasks on this repository |
 | Provenance | `local_agent_lab/provenance.py` | Records the code hash, git state, prompt and tool fingerprints, model digest and settings for every run |
 
 ## Quickstart
@@ -92,11 +92,12 @@ the prompt a profile sends, and `agent-lab prompt diff A B` shows how two profil
 
 Results are written to `experiment_runs/<run_id>/`. Add `--judge openai` for the LLM judge.
 
-**Note:** experiment workspaces are built from the last commit (`HEAD`), so commit your changes before you
-run tasks against them.
+Each task runs on a fresh copy of its suite's repository at a pinned commit, so the tasks don't change
+when the lab does. `agent-lab suite validate lab-v1` proves every task is valid and solvable.
 
 ## Documentation
 
+- [docs/SUITES.md](docs/SUITES.md): task suites, writing tasks with hidden checks, and validation.
 - [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md): the base harness, each scaffold, profiles, prompt text and
   overrides, and how to write a scaffold.
 - [docs/USAGE.md](docs/USAGE.md): setup, the agent CLI, tools, standalone evaluation, examples and

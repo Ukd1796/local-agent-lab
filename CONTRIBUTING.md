@@ -12,12 +12,13 @@ The project is an early prototype. Interfaces may change; open an issue before s
    Ollama version is useful on its own. Open an issue with your `comparison.json` and the `run_context` block
    from one `trace.json`. Those record the code hash, settings, prompt fingerprints and model digest, so the
    run can be compared and reproduced.
-2. **Add a task** to `datasets/swe_tasks_v1.json`. A good task:
+2. **Add a task** with `agent-lab suite new lab-v1 <task-id>` (see [docs/SUITES.md](docs/SUITES.md)). A good task:
    - has one clear instruction;
-   - lists `expected_files` (or an empty list for a read-only task);
-   - includes `evaluation_notes` and `failure_modes`;
-   - for an edit task, has a check that **fails before** the change and **passes after** it.
-   Say in the PR which commit you validated it against.
+   - lists `expect.files` (or none, for a read-only task, which lists `expect.evidence_files`);
+   - for an edit task, has hidden checks that test the behaviour rather than one implementation, and a
+     reference `solution.patch`.
+   `agent-lab suite validate lab-v1 --tasks <task-id>` must pass. It also checks that the checks fail
+   before the fix. You can also contribute a whole suite for another repository.
 3. **Report a failure mode.** If an agent run fails in an interesting way, open an issue with the run's
    `trace.json` and `evaluation.json` and say what you expected.
 4. **Add a scaffold** (see [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md)). It should be off by default, own all of

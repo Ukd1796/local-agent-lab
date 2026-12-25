@@ -1,0 +1,44 @@
+diff --git a/local_agent_lab/evaluation/core.py b/local_agent_lab/evaluation/core.py
+index c720cf6..e5609fb 100644
+--- a/local_agent_lab/evaluation/core.py
++++ b/local_agent_lab/evaluation/core.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ import difflib
+ import json
++import posixpath
+ from collections import defaultdict, deque
+ from collections.abc import Mapping
+ from datetime import datetime
+@@ -47,7 +48,9 @@ def _config_list(task: TaskSpec, name: str) -> list[str]:
+ 
+ 
+ def _normal_path(path: str) -> str:
+-    return str(PurePosixPath(path.replace("\\", "/"))).removeprefix("./").rstrip("/")
++    """Normalize separators and resolve "." and ".." segments lexically (the filesystem is not touched)."""
++    normal = posixpath.normpath(path.replace("\\", "/")) if path else ""
++    return "" if normal == "." else normal.removeprefix("./").rstrip("/")
+ 
+ 
+ def _path_matches(actual: str, expected: str) -> bool:
+diff --git a/tests/test_evaluator.py b/tests/test_evaluator.py
+index 0e10a64..063dd7d 100644
+--- a/tests/test_evaluator.py
++++ b/tests/test_evaluator.py
+@@ -371,5 +371,16 @@ class EvaluatorTests(unittest.TestCase):
+         self.assertEqual(loaded["run_id"], "run-1")
+ 
+ 
++class ForbiddenPathNormalizationTests(unittest.TestCase):
++    def test_parent_segments_are_resolved_before_matching(self):
++        from local_agent_lab.evaluation.core import _path_matches, _under_path
++
++        self.assertTrue(_path_matches("pkg/sub/../secret.txt", "pkg/secret.txt"))
++        self.assertFalse(_under_path("secret/../public.txt", "secret"))
++        self.assertTrue(_path_matches("pkg/secret.txt", "pkg/secret.txt"))
++        self.assertTrue(_under_path("secret/inner/key.txt", "secret"))
++        self.assertFalse(_path_matches("pkg/secret.txt.bak", "pkg/secret.txt"))
++
++
+ if __name__ == "__main__":
+     unittest.main()

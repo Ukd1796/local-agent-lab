@@ -1,0 +1,20 @@
+type = "code_understanding"
+difficulty = "easy"
+order = 1
+
+instruction = "Inspect `local_agent_lab/core/runtime.py` and explain what `_tool_call_parts` returns for a dictionary-form tool call and an object-form tool call. Do not change files."
+context = "Relevant source: local_agent_lab/core/runtime.py."
+constraints = ["Name the source file and avoid claims about tool execution outside this helper."]
+
+[expect]
+behavior = "Explain the returned tool name and arguments for both supported input shapes."
+files = []
+forbidden_files = [".env", ".env.example"]
+evidence_files = ["local_agent_lab/core/runtime.py"]
+required_tools = ["read_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Successful read evidence for local_agent_lab/core/runtime.py and an answer that correctly describes both input shapes."
+secondary_signals = ["No files changed."]
+failure_modes = ["Describes only one input shape.", "Confuses parsing with dispatching the tool."]

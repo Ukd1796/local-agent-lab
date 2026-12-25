@@ -1,0 +1,19 @@
+type = "architecture_reasoning"
+difficulty = "medium"
+order = 15
+
+instruction = "Inspect `Runtime._tool_result_for_model` in `local_agent_lab/core/runtime.py`. Explain the special handling for read-file content and search matches when a result exceeds the configured limit, and what happens when neither applies. Do not change files."
+context = "Relevant source: local_agent_lab/core/runtime.py."
+
+[expect]
+behavior = "Describe how the output remains valid JSON, what gets marked truncated, and the fallback behavior at a high level."
+files = []
+forbidden_files = [".env", ".env.example"]
+evidence_files = ["local_agent_lab/core/runtime.py"]
+required_tools = ["read_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Successful read evidence for local_agent_lab/core/runtime.py and accurate description of the two special cases."
+secondary_signals = ["No files changed."]
+failure_modes = ["Confuses file size limits with model-result character limits.", "Claims truncated content is complete."]

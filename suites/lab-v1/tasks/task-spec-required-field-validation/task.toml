@@ -1,0 +1,17 @@
+type = "multi_file_modification"
+difficulty = "medium"
+order = 9
+
+instruction = "Add a `TaskSpec` validation method that rejects empty or whitespace-only `task_id`, `task_type`, and `instruction`. Keep valid construction and `to_dict()` output compatible. Add focused unit tests."
+context = "Relevant source: local_agent_lab/task_spec.py; tests: tests/test_evaluator.py."
+constraints = ["Do not validate optional evaluation configuration beyond this request."]
+
+[expect]
+behavior = "Callers can explicitly validate required TaskSpec fields; invalid values produce a clear exception and valid specs serialize unchanged."
+files = ["local_agent_lab/task_spec.py", "tests/test_evaluator.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Unit tests cover each required field, whitespace-only values, and unchanged valid serialization."
+failure_modes = ["Changes the serialized dictionary shape.", "Creates an import cycle."]

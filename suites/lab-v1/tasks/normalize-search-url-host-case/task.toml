@@ -1,0 +1,17 @@
+type = "multi_file_modification"
+difficulty = "medium"
+order = 14
+
+instruction = "Deduplicate normalized search results when two URLs differ only by scheme or hostname casing. Preserve case-sensitive path and query components, and keep the first result. Add mocked tests."
+context = "Relevant source: local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py."
+constraints = ["Do not make network requests."]
+
+[expect]
+behavior = "Equivalent scheme/hostname casing deduplicates, while path/query case differences remain distinct."
+files = ["local_agent_lab/tools/dispatcher.py", "tests/test_tool_dispatch.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Mocked cases verify URL equivalence and first-result retention."
+failure_modes = ["Lowercases the entire URL and merges case-sensitive paths.", "Retains duplicate results."]

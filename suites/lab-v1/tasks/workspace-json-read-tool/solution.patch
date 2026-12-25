@@ -1,0 +1,78 @@
+diff --git a/local_agent_lab/tools/dispatcher.py b/local_agent_lab/tools/dispatcher.py
+index 1487449..fa01b14 100644
+--- a/local_agent_lab/tools/dispatcher.py
++++ b/local_agent_lab/tools/dispatcher.py
+@@ -206,6 +206,15 @@ class ToolDispatcher:
+             handler=self.filesystem.read_file,
+             workspace_only=True,
+         )
++        self.register_tool(
++            name="read_json",
++            description="Read a UTF-8 JSON file by workspace-relative path and return its parsed value.",
++            parameters={"type": "object", "properties": {
++                "path": {"type": "string", "description": "JSON file path relative to the workspace root"},
++            }, "required": ["path"]},
++            handler=self.filesystem.read_json,
++            workspace_only=True,
++        )
+         self.register_tool(
+             name="search_files",
+             description=(
+diff --git a/local_agent_lab/tools/filesystem.py b/local_agent_lab/tools/filesystem.py
+index 421018c..dd0f322 100644
+--- a/local_agent_lab/tools/filesystem.py
++++ b/local_agent_lab/tools/filesystem.py
+@@ -5,6 +5,7 @@ from __future__ import annotations
+ import ast
+ import difflib
+ import fnmatch
++import json
+ import os
+ import re
+ from pathlib import Path
+@@ -109,6 +110,14 @@ class WorkspaceFiles:
+             "truncated": len(files) >= limit or len(directories) >= limit or scanned > MAX_FILES_SCANNED,
+         }
+ 
++    def read_json(self, arguments: dict[str, Any]) -> Any:
++        """Parse a UTF-8 JSON file, with the same path safety and size limits as read_file."""
++        content = self._text_file(self._resolve(str(arguments.get("path", ""))))
++        try:
++            return json.loads(content)
++        except json.JSONDecodeError as exc:
++            raise ValueError(f"File is not valid JSON: {exc}") from exc
++
+     def read_file(self, arguments: dict[str, Any]) -> dict[str, Any]:
+         relative = str(arguments.get("path", ""))
+         path = self._resolve(relative)
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..418d4ec 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,26 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class ReadJsonToolTests(unittest.IsolatedAsyncioTestCase):
++    async def test_valid_invalid_and_denied(self):
++        import tempfile
++        from dataclasses import replace
++        from pathlib import Path
++        from local_agent_lab.tools import ToolDispatcher
++
++        with tempfile.TemporaryDirectory() as temp:
++            root = Path(temp)
++            (root / "data.json").write_text('{"a": [1, 2]}', encoding="utf-8")
++            (root / "list.json").write_text("[1, 2]", encoding="utf-8")
++            (root / "bad.json").write_text("{not json", encoding="utf-8")
++            config = replace(settings(), workspace_root=root)
++            tools = ToolDispatcher(config, workspace_access=True)
++            self.assertEqual(json.loads(await tools.dispatch("read_json", {"path": "data.json"})), {"a": [1, 2]})
++            self.assertEqual(json.loads(await tools.dispatch("read_json", {"path": "list.json"})), [1, 2])
++            self.assertIn("error", json.loads(await tools.dispatch("read_json", {"path": "bad.json"})))
++            denied = ToolDispatcher(config, workspace_access=False)
++            self.assertIn("error", json.loads(await denied.dispatch("read_json", {"path": "data.json"})))
++
++
+ if __name__ == "__main__":
+     unittest.main()

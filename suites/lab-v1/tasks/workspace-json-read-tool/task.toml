@@ -1,0 +1,17 @@
+type = "multi_file_modification"
+difficulty = "medium"
+order = 10
+
+instruction = "Add a workspace-scoped `read_json` tool that reads a UTF-8 JSON file through the existing filesystem safety checks and returns the parsed JSON value. Register it with a path argument and the normal workspace access gate. Add tests for valid JSON, invalid JSON, and denied access."
+context = "Relevant source: local_agent_lab/tools/filesystem.py and local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py."
+constraints = ["Reuse existing path safety and size limits.", "Do not expose .env files."]
+
+[expect]
+behavior = "Valid objects, arrays, and scalar JSON values are returned parsed; invalid JSON and denied access return the dispatcher’s standard structured errors."
+files = ["local_agent_lab/tools/filesystem.py", "local_agent_lab/tools/dispatcher.py", "tests/test_tool_dispatch.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Tests cover parse results, malformed JSON, and workspace access disabled/enabled."
+failure_modes = ["Reads with Path directly and bypasses WorkspaceFiles safety.", "Only supports top-level JSON objects."]
