@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -18,7 +19,7 @@ from local_agent_lab.models import ModelError
 from local_agent_lab.models.ollama import LocalOllama
 from local_agent_lab.scaffolds.task_state import TASK_STATE_ERROR_MESSAGE
 from tests.test_context_window import FakeClient
-from tests.test_suites import FIXED, SuiteFixture
+from tests.test_suites import FIXED, SuiteFixture, write
 from tests.test_tool_dispatch import FakeDispatcher, FakeOllama, response, settings, tool_call
 
 
@@ -181,6 +182,23 @@ class ExperimentTests(SuiteFixture):
             root = self.start()
         minimal, full = self.comparison(root)["models"]
         self.assertEqual((minimal["summary"]["error"], full["summary"]["error"], full["summary"]["failed"]), (0, 1, 0))
+
+
+class CredentialTests(SuiteFixture):
+    def test_model_written_code_cannot_read_api_keys_from_its_environment(self):
+        from local_agent_lab.suites.folder import run
+
+        write(self.base / "show.py", "import os; print(sorted(os.environ))")
+        hidden = {"OPENAI_API_KEY": "x", "TAVILY_API_KEY": "x", "GH_TOKEN": "x"}
+        with patch.dict("os.environ", {**hidden, "KEEP_ME": "x"}):
+            outputs = [
+                runner._run_command("python show.py", self.base).output,
+                run([sys.executable, "show.py"], self.base)[1],
+            ]
+        for output in outputs:
+            self.assertIn("KEEP_ME", output)
+            for name in hidden:
+                self.assertNotIn(name, output)
 
 
 class AttemptSeedTests(SuiteFixture):

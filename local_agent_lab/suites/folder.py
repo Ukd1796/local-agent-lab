@@ -56,6 +56,9 @@ def _load_toml(path: Path) -> dict[str, Any]:
         raise SuiteError(f"{path}: {exc}") from None
 
 
+_CREDENTIAL_NAME = re.compile(r"(^|_)(KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
+
+
 def python_command(command: str) -> list[str]:
     """Split a test command, running ``python`` with this interpreter."""
     parts = command.split()
@@ -64,8 +67,14 @@ def python_command(command: str) -> list[str]:
     return parts
 
 
+def test_environment(cwd: Path) -> dict[str, str]:
+    """Environment for running tests on code a model wrote: this process's, without credentials."""
+    inherited = {name: value for name, value in os.environ.items() if not _CREDENTIAL_NAME.search(name)}
+    return {**inherited, "PYTHONPATH": str(cwd), "PYTHONDONTWRITEBYTECODE": "1"}
+
+
 def run(command: list[str], cwd: Path, timeout: int = CHECK_TIMEOUT_SECONDS) -> tuple[int, str]:
-    env = {**os.environ, "PYTHONPATH": str(cwd), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = test_environment(cwd)
     try:
         result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
