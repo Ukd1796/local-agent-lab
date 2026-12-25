@@ -6,6 +6,8 @@ import asyncio
 import argparse
 import json
 import logging
+import sys
+import textwrap
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +16,10 @@ from uuid import uuid4
 import httpx
 from ollama import ResponseError
 
+from . import profiles
 from .core.agent import Agent
+from .scaffolds import REGISTRY, ScaffoldSet, parse_changes
+from .scaffolds.registry import scaffold_option_defaults
 from .config import NUM_CTX_PRESETS, Settings, load_settings, parse_num_ctx
 from .models import LocalOllama
 from .trace import RunTrace
@@ -55,7 +60,9 @@ def _terminal_event(state: dict[str, str | None], event: str, text: str) -> None
         state["channel"] = None
 
 
-async def run_interactive(settings: Settings, *, workspace_access: bool = False) -> None:
+async def run_interactive(
+    settings: Settings, *, workspace_access: bool = False, scaffolds: ScaffoldSet | None = None,
+) -> None:
     dispatcher = ToolDispatcher(settings, workspace_access=workspace_access)
     if workspace_access:
         inventory = await asyncio.to_thread(dispatcher.workspace_inventory)
@@ -75,7 +82,7 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
             "Make sure Ollama is running and the configured model is pulled."
         ) from exc
 
-    agent = Agent(settings, dispatcher, ollama)
+    agent = Agent(settings, dispatcher, ollama, scaffolds)
     print("local-agent-lab: local research and coding agent")
     print(f"Model: {settings.ollama_model}")
     if workspace_access:
@@ -145,8 +152,118 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
         print("\n")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Chat with the local-agent-lab agent.")
+COMMANDS = ("chat", "experiment", "scaffolds", "profiles")
+USAGE = """usage: agent-lab [chat] [options]        chat with the agent (default)
+       agent-lab experiment [options]    run dataset tasks (see agent-lab experiment --help)
+       agent-lab scaffolds               list the scaffolds a profile can enable
+       agent-lab profiles [list|show NAME|new NAME]   list, inspect or create profiles"""
+
+
+def main(argv: list[str] | None = None) -> None:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv.pop(0) if argv and argv[0] in COMMANDS else "chat"
+    if argv[:1] in (["help"],):
+        print(USAGE)
+        return
+    try:
+        if command == "experiment":
+            from .experiments.runner import main as run_experiment
+
+            run_experiment(argv)
+        elif command == "scaffolds":
+            print_scaffolds()
+        elif command == "profiles":
+            profiles_command(argv)
+        else:
+            chat(argv)
+    except profiles.ProfileError as exc:
+        raise SystemExit(f"Profile error: {exc}") from None
+
+
+def print_scaffolds() -> None:
+    for name, scaffold in REGISTRY.items():
+        print(name)
+        print(textwrap.indent(textwrap.fill(scaffold.summary, 96), "    "))
+        details = []
+        if scaffold.requires:
+            details.append(f"requires: {', '.join(scaffold.requires)}")
+        if options := scaffold_option_defaults(name):
+            details.append("options: " + ", ".join(f"{key}={value!r}" for key, value in options.items()))
+        if details:
+            print("    " + "; ".join(details))
+    print("\nHooks run in the order above. Enable scaffolds with a profile (agent-lab profiles) or --scaffolds.")
+
+
+def _where(profile: profiles.Profile) -> str:
+    if profile.builtin:
+        return "built-in"
+    try:
+        return str(profile.source.relative_to(profiles.AGENT_DIR))
+    except ValueError:
+        return str(profile.source)
+
+
+def profiles_command(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="agent-lab profiles", description="List, inspect or create harness profiles.")
+    sub = parser.add_subparsers(dest="action")
+    sub.add_parser("list", help="list profiles (the default)")
+    show = sub.add_parser("show", help="show a fully resolved profile")
+    show.add_argument("name")
+    new = sub.add_parser("new", help="write a starter profile file into profiles/")
+    new.add_argument("name")
+    new.add_argument("--from", dest="base", default="full", help="profile to extend (default: full)")
+    new.add_argument("--model", action="append", default=[], help="model name or glob to auto-select it for (repeatable)")
+    new.add_argument("--description", default="")
+    args = parser.parse_args(argv)
+
+    if args.action == "show":
+        resolved = profiles.resolve(args.name)
+        print(json.dumps({"description": resolved.description, **resolved.to_dict()}, indent=2))
+        return
+    if args.action == "new":
+        if not args.name or " " in args.name or "/" in args.name:
+            raise profiles.ProfileError("profile names must not contain spaces or slashes")
+        profiles.resolve(args.base)  # The base must exist.
+        path = profiles.PROJECT_DIR / f"{args.name}.toml"
+        if path.exists():
+            raise profiles.ProfileError(f"{path} already exists")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(profiles.starter_profile(args.name, args.base, args.model, args.description), encoding="utf-8")
+        try:
+            profiles.resolve(args.name)
+        except profiles.ProfileError:
+            path.unlink()
+            raise
+        print(f"Created {path}. Edit it, then use it with --profile {args.name}"
+              + (f" (or just run with --model {args.model[0]})." if args.model else "."))
+        return
+    loaded = profiles.load_profiles()
+    for name in sorted(loaded, key=lambda item: (not loaded[item].builtin, item)):
+        profile = loaded[name]
+        resolved = profiles.resolve(name, loaded)
+        models = f"  models: {', '.join(profile.models)}" if profile.models else ""
+        print(f"{name}  [{_where(profile)}]{models}")
+        if profile.description:
+            print(textwrap.indent(textwrap.fill(profile.description, 96), "    "))
+        print(f"    scaffolds ({len(resolved.scaffolds)}): {', '.join(resolved.scaffolds) or 'none'}")
+        if resolved.settings:
+            print("    settings: " + ", ".join(f"{key}={value}" for key, value in resolved.settings.items()))
+
+
+def chat(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="agent-lab", description="Chat with the local-agent-lab agent.", epilog=USAGE,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="harness profile (agent-lab profiles). Default: a profile matching the model, else minimal.",
+    )
+    parser.add_argument(
+        "--scaffolds",
+        default="",
+        metavar="CHANGES",
+        help='adjust the profile\'s scaffolds, e.g. "+test_added_check,-research_state" (agent-lab scaffolds)',
+    )
     parser.add_argument(
         "--think",
         action=argparse.BooleanOptionalAction,
@@ -163,19 +280,19 @@ def main() -> None:
             "default 32k). Larger windows use more memory."
         ),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         settings = load_settings()
     except ValueError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
-    if args.think is not None:
-        settings = replace(settings, ollama_think=args.think)
-    if args.num_ctx is not None:
-        settings = replace(settings, num_ctx=args.num_ctx)
+    profile = profiles.select(settings.ollama_model, args.profile).with_scaffold_changes(parse_changes(args.scaffolds))
+    settings = profile.apply_settings(settings, ollama_think=args.think, num_ctx=args.num_ctx)
+    scaffolds = profile.build_scaffolds()
     logging.basicConfig(
         level=logging.DEBUG if settings.verbose else logging.INFO,
         format="%(message)s",
     )
+    print(f"Profile: {profile.name} ({profile.selected_by}); scaffolds: {', '.join(scaffolds.names) or 'none'}")
     print(f"Ollama thinking: {'enabled' if settings.ollama_think else 'disabled'}")
     print(f"Context window: {settings.num_ctx:,} tokens")
     print(f"Workspace access request: {settings.workspace_root}")
@@ -188,7 +305,7 @@ def main() -> None:
         response = ""
     workspace_access = response in {"y", "yes"}
     try:
-        asyncio.run(run_interactive(settings, workspace_access=workspace_access))
+        asyncio.run(run_interactive(settings, workspace_access=workspace_access, scaffolds=scaffolds))
     except RuntimeError as exc:
         raise SystemExit(f"Startup error: {exc}") from exc
     except KeyboardInterrupt:

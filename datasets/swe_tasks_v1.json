@@ -168,10 +168,10 @@
       "task_type": "bug_fix",
       "difficulty": "easy",
       "instruction": "Fix `ResearchStateManager.record_search` so a JSON object with `results: null` or another non-list `results` value is ignored safely instead of raising. Preserve candidates already recorded and normal handling of valid result lists. Add a focused regression test.",
-      "repository_context": "Relevant source: local_agent_lab/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "local_agent_lab/research_state.py",
+          "local_agent_lab/scaffolds/research_state.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -248,10 +248,10 @@
       "task_type": "bug_fix",
       "difficulty": "easy",
       "instruction": "In `ResearchStateManager.record_search`, treat source URLs with surrounding whitespace as the same URL. Store the trimmed URL and avoid duplicate sources/snippets while retaining the first result. Add a focused test.",
-      "repository_context": "Relevant source: local_agent_lab/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "local_agent_lab/research_state.py",
+          "local_agent_lab/scaffolds/research_state.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -284,8 +284,8 @@
       "task_id": "explain-task-state-constraints",
       "task_type": "code_understanding",
       "difficulty": "easy",
-      "instruction": "Inspect `TaskStateManager._string_list` in `local_agent_lab/task_state.py`. Explain how it handles whitespace-only strings and surrounding whitespace. Do not change files.",
-      "repository_context": "Relevant source: local_agent_lab/task_state.py.",
+      "instruction": "Inspect `TaskStateManager._string_list` in `local_agent_lab/scaffolds/task_state.py`. Explain how it handles whitespace-only strings and surrounding whitespace. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/task_state.py.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -301,7 +301,7 @@
         "other_requirements": []
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for local_agent_lab/task_state.py and an accurate one-sentence behavior description.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/scaffolds/task_state.py and an accurate one-sentence behavior description.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -309,7 +309,7 @@
           "Claims non-string values are coerced to strings."
         ],
         "required_evidence_files": [
-          "local_agent_lab/task_state.py"
+          "local_agent_lab/scaffolds/task_state.py"
         ]
       }
     },
@@ -395,10 +395,10 @@
       "task_type": "multi_file_modification",
       "difficulty": "medium",
       "instruction": "Add a small fixed cap for research candidate sources and snippets so the state stays bounded. Preserve deduplication, keep source/snippet references consistent when trimming, and keep objective changes clearing the state. Add tests.",
-      "repository_context": "Relevant source: local_agent_lab/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "local_agent_lab/research_state.py",
+          "local_agent_lab/scaffolds/research_state.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -635,7 +635,7 @@
       "type": "code_understanding",
       "difficulty": "easy",
       "main_capability": "Inspect `TaskStateManager",
-      "primary_signal": "Successful read evidence for local_agent_lab/task_state.py and an accurate one-sentence behavior description."
+      "primary_signal": "Successful read evidence for local_agent_lab/scaffolds/task_state.py and an accurate one-sentence behavior description."
     },
     {
       "task_id": "task-spec-required-field-validation",

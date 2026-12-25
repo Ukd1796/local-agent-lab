@@ -58,6 +58,16 @@ Newer harness behaviour to account for (absent in older runs):
   `.py` file uncompilable, and return the closest matching lines on an `edit_file` mismatch. The trace records
   only `success` and `result_chars` for a tool result, not the error text, so which guard fired must be
   *inferred* (e.g. from the next call's arguments or the final file diff); say so.
+- **Scaffolds and profiles** (runs from the scaffold refactor on): the harness is a base plus optional
+  scaffolds chosen by a profile. `report.json:profile` and `run_context.harness` give the profile name,
+  `selected_by` (`flag` / `model:<name>` / `default`), the `extends` chain, the resolved `scaffolds` list,
+  `scaffold_options`, `settings`, and a `fingerprint`. Behaviour above exists only when its scaffold is on:
+  task state + `state_updated` (`task_state`), completion events (`completion_check`, with `reason`
+  `missing_files`/`no_new_tests` and `tests` from `test_added_check`), the guards (`overwrite_guard`,
+  `compile_guard`, `edit_hints`), truncation follow-ups (`reading_strategy`). **Compare runs by their
+  scaffold lists and profile fingerprints first**; a run with the `minimal` profile has none of them, and
+  that is the most likely explanation for large behaviour differences. Runs before the refactor correspond
+  to the `full` profile (without `test_added_check` before that existed).
 
 Key distinction: `base_commit` is the repository snapshot the agent *edits*; `agent_code` / `run_context.code`
 is the agent code that *ran* (the live working tree, possibly with uncommitted changes). The task spec and

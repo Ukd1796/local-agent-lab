@@ -264,67 +264,14 @@ class WorkspaceFiles:
                 break
         return {"query": query, "matches": matches, "truncated": len(matches) >= limit or scanned > MAX_FILES_SCANNED}
 
-    @staticmethod
-    def _require_valid_python(path: Path, content: str, original: str | None) -> None:
-        """Reject a write that would leave a previously valid Python file uncompilable.
-
-        compile() (not ast.parse) is used because some errors, such as `continue` outside a
-        loop, are only raised by the compiler. Nothing is executed.
-        """
-        if path.suffix != ".py":
-            return
-        if original is not None:
-            try:
-                compile(original, path.name, "exec", dont_inherit=True)
-            except (SyntaxError, ValueError):
-                return  # Already broken: don't block attempts to repair it.
-        try:
-            compile(content, path.name, "exec", dont_inherit=True)
-        except SyntaxError as exc:
-            source_line = (exc.text or "").rstrip("\n")
-            raise ValueError(
-                f"the result would not be valid Python (line {exc.lineno}: {exc.msg}: {source_line!r}); "
-                "no changes made. Fix the replacement text, keeping the surrounding indentation."
-            ) from None
-
-    @staticmethod
-    def _mismatch_hint(content: str, old_text: str, occurrences: int) -> str:
-        """Explain an edit_file mismatch so the model can correct old_text instead of guessing."""
-        if occurrences > 1:
-            starts, index = [], content.find(old_text)
-            while index != -1 and len(starts) < 10:
-                starts.append(content.count("\n", 0, index) + 1)
-                index = content.find(old_text, index + 1)
-            return (
-                f"old_text matches {occurrences} places (starting at lines {', '.join(map(str, starts))}). "
-                "Include more surrounding lines so it matches exactly once."
-            )
-        lines = content.splitlines()
-        target = old_text.splitlines() or [old_text]
-        size = len(target)
-        best_ratio, best_start = 0.0, 0
-        for start in range(max(1, len(lines) - size + 1)):
-            window = "\n".join(lines[start:start + size])
-            matcher = difflib.SequenceMatcher(None, window, old_text, autojunk=False)
-            if matcher.real_quick_ratio() <= best_ratio or matcher.quick_ratio() <= best_ratio:
-                continue
-            if (ratio := matcher.ratio()) > best_ratio:
-                best_ratio, best_start = ratio, start
-        if best_ratio < 0.5:
-            return "No similar block was found. Read the relevant line range again and copy old_text exactly."
-        window_lines = lines[best_start:best_start + size]
-        whitespace_only = [line.strip() for line in window_lines] == [line.strip() for line in target]
-        excerpt = "\n".join(f"{best_start + offset + 1}: {line}" for offset, line in enumerate(window_lines))
-        if len(excerpt) > 1_500:
-            excerpt = excerpt[:1_500] + "\n[... excerpt truncated ...]"
-        reason = (
-            "It differs only in indentation or whitespace."
-            if whitespace_only else f"Similarity {best_ratio:.0%}."
-        )
-        return (
-            f"No exact match. Closest block is lines {best_start + 1}-{best_start + size}. {reason} "
-            "Copy old_text exactly from these lines (line-number prefixes are not part of the file):\n" + excerpt
-        )
+    def existing_text(self, relative_path: str) -> str | None:
+        """The text of an existing workspace file, or None if it doesn't exist (used by edit guards)."""
+        path = self._resolve(relative_path)
+        if not path.exists():
+            return None
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("Target must be a regular file")
+        return self._text_file(path)
 
     def write_file(self, arguments: dict[str, Any]) -> dict[str, Any]:
         relative = str(arguments.get("path", ""))
@@ -339,14 +286,6 @@ class WorkspaceFiles:
             raise ValueError("Target must be a regular file")
         if path.exists() and path.is_symlink():
             raise ValueError("Symbolic links are not available to workspace tools")
-        original = self._text_file(path) if existed else None
-        if existed and arguments.get("overwrite") is not True:
-            line_count = len((original or "").splitlines())
-            raise ValueError(
-                f"{Path(relative).as_posix()} already exists ({line_count} lines); no changes made. "
-                "Use edit_file to change part of it. Pass overwrite=true only to replace the entire file."
-            )
-        self._require_valid_python(path, content, original)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         return {
@@ -366,13 +305,9 @@ class WorkspaceFiles:
         content = self._text_file(path)
         occurrences = content.count(old_text)
         if occurrences != 1:
-            raise ValueError(
-                f"Expected exactly one matching block, found {occurrences}; no changes made. "
-                + self._mismatch_hint(content, old_text, occurrences)
-            )
+            raise ValueError(f"Expected exactly one matching block, found {occurrences}; no changes made.")
         updated = content.replace(old_text, new_text, 1)
         if len(updated.encode("utf-8")) > MAX_FILE_BYTES:
             raise ValueError(f"edited file exceeds the {MAX_FILE_BYTES}-byte limit")
-        self._require_valid_python(path, updated, content)
         path.write_text(updated, encoding="utf-8")
         return {"path": Path(relative).as_posix(), "replacements": 1, "bytes_written": len(updated.encode("utf-8"))}

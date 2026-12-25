@@ -6,6 +6,8 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .base import Scaffold, ToolCall, TurnContext
+
 
 @dataclass
 class ResearchState:
@@ -50,3 +52,28 @@ class ResearchStateManager:
             "content": "Research Evidence State (active task candidates; unverified; separate from conversation history):\n"
             + json.dumps(asdict(self.state), ensure_ascii=False),
         }
+
+
+class ResearchStateScaffold(Scaffold):
+    name = "research_state"
+    summary = (
+        "Keeps a ledger of web-search candidate sources and snippets for the current objective and shows it "
+        "to the model; it resets when the Task State objective changes."
+    )
+
+    def __init__(self) -> None:
+        self.manager = ResearchStateManager()
+
+    async def start_turn(self, ctx: TurnContext) -> None:
+        self.manager.set_objective(ctx.state.get("objective") or "")
+        ctx.add_system_message(self.manager.state_message()["content"], key="research_state")
+
+    def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
+        if call.name != "web_search":
+            return
+        query = call.arguments.get("query", ctx.prompt) if isinstance(call.arguments, dict) else ctx.prompt
+        self.manager.record_search(str(query), call.result)
+        ctx.replace_system_message("research_state", self.manager.state_message()["content"])
+
+    def reset(self) -> None:
+        self.manager.reset()

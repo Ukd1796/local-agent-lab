@@ -20,8 +20,13 @@ The project is an early prototype. Interfaces may change; open an issue before s
    Say in the PR which commit you validated it against.
 3. **Report a failure mode.** If an agent run fails in an interesting way, open an issue with the run's
    `trace.json` and `evaluation.json` and say what you expected.
-4. **Improve the harness or the evaluator.** Keep each change small and measurable. A harness change should
-   come with a run on at least one task, before and after, using `--variant` to label it.
+4. **Add a scaffold** (see [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md)). It should be off by default, own all of
+   its prompt text and trace fields, and come with tests for it alone. Show a run on at least one task with
+   and without it, for example `--profile full --scaffolds -your_scaffold`.
+5. **Share a profile** that works well for a model. Add it to `profiles/` with the runs that support it.
+6. **Improve the base harness or the evaluator.** Keep each change small and measurable.
+   `tests/test_golden_behaviour.py` must keep passing; re-record it with `UPDATE_GOLDEN=1` only for an
+   intended change, and say so in the PR.
 
 ## Development setup
 
@@ -40,9 +45,9 @@ The unit tests use fake models and need neither Ollama nor API keys.
 ## Running an experiment
 
 ```bash
-.venv/bin/python -m local_agent_lab.experiments.runner \
+.venv/bin/agent-lab experiment \
   --task-id research-state-malformed-results \
-  --models qwen3:8b --no-think --num-ctx 32k --variant my-change
+  --models qwen3:8b --no-think --num-ctx 32k --profile full --variant my-change
 ```
 
 - Results go to `experiment_runs/`, which is git-ignored.

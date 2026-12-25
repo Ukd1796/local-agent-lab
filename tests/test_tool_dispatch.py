@@ -7,14 +7,22 @@ import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 
-from local_agent_lab.core.agent import Agent
+from local_agent_lab import profiles
+from local_agent_lab.core.agent import Agent as BaseAgent
 from local_agent_lab.config import AGENT_DIR, Settings
 from local_agent_lab.models import LocalOllama, ModelClient
 from local_agent_lab.core.runtime import Runtime
-from local_agent_lab.research_state import ResearchStateManager
-from local_agent_lab.task_state import TASK_STATE_SCHEMA
+from local_agent_lab.scaffolds.research_state import ResearchStateManager
+from local_agent_lab.scaffolds.task_state import TASK_STATE_SCHEMA
 from local_agent_lab.tools import ToolDefinition, ToolDispatcher, ToolInterface
 from local_agent_lab.trace import RunTrace
+
+
+class Agent(BaseAgent):
+    """The agent with the ``full`` profile: these tests describe the fully scaffolded harness."""
+
+    def __init__(self, settings, dispatcher, model, scaffolds=None) -> None:
+        super().__init__(settings, dispatcher, model, scaffolds or profiles.resolve("full").build_scaffolds())
 
 
 def response(content: str = "", tool_calls=(), thinking: str = "") -> SimpleNamespace:
@@ -320,14 +328,14 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
             "path": "local_agent_lab/core/agent.py", "name": "_finish_turn",
         }))
         regex = json.loads(await dispatcher.dispatch("find_function_or_method", {
-            "path": "local_agent_lab/core/agent.py", "name": "^(_finish_turn|_requires_workspace_evidence)$",
+            "path": "local_agent_lab/core/agent.py", "name": "^(_finish_turn|_system_message)$",
         }))
         close = json.loads(await dispatcher.dispatch("find_function_or_method", {
             "path": "local_agent_lab/core/agent.py", "name": "_finish_turm",
         }))
 
         self.assertEqual(exact["matches"][0]["match_type"], "exact")
-        self.assertEqual({item["name"] for item in regex["matches"]}, {"_finish_turn", "_requires_workspace_evidence"})
+        self.assertEqual({item["name"] for item in regex["matches"]}, {"_finish_turn", "_system_message"})
         self.assertFalse(regex["suggestions"])
         self.assertEqual(close["matches"], [])
         self.assertEqual(close["suggestions"][0]["name"], "_finish_turn")
@@ -493,7 +501,7 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
             result.answer,
             "I couldn't update the conversation state because an error occurred. Please try again.",
         )
-        self.assertIsNone(agent.task_state_manager.state)
+        self.assertIsNone(agent.scaffolds.get("task_state").manager.state)
         self.assertEqual(ollama.calls, [])
         self.assertIn(("content", result.answer), events)
         self.assertEqual(result.trace.events[-1].data["status"], "error")
@@ -529,7 +537,7 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(preserved_state["constraints"], [constraint])
         state = self.task_state_from_call(ollama.calls[-1])
         self.assertEqual(state["constraints"], [])
-        self.assertEqual(agent.task_state_manager.state.constraints, [])
+        self.assertEqual(agent.scaffolds.get("task_state").manager.state.constraints, [])
         self.assertNotIn("status", state)
         self.assertEqual(
             set(TASK_STATE_SCHEMA["properties"]),

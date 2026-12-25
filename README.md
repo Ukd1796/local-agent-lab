@@ -27,9 +27,11 @@ so it is not yet a measured effect. Producing measured effects like this is what
 
 | Part | Path | What it does |
 |---|---|---|
-| Agent | `local_agent_lab/` | An Ollama agent loop with workspace file tools, task state, completion checks and edit guards |
+| Base harness | `local_agent_lab/core/` | The agent turn and the bounded model/tool loop, with plain tools, history and provenance |
+| Scaffolds | `local_agent_lab/scaffolds/` | Optional help you can switch on and off: task state, completion checks, edit guards, reading guidance and more |
+| Profiles | `local_agent_lab/profiles/`, `profiles/` | Named setups (scaffolds, options, settings) for a model; auto-selected by model name |
 | Evaluator | `local_agent_lab/evaluation/` | Scores a saved trace against a task: tests, diffs, destructive-edit checks, tool use, an optional LLM judge |
-| Experiments | `local_agent_lab/experiments/runner.py` | Runs dataset tasks in clean repository snapshots, then writes traces, evaluations and comparisons |
+| Experiments | `agent-lab experiment` | Runs dataset tasks in clean repository snapshots, then writes traces, evaluations and comparisons |
 | Dataset | `datasets/swe_tasks_v1.json` | 15 progressive tasks on this repository, from read-only questions to edits with regression tests |
 | Provenance | `local_agent_lab/provenance.py` | Records the code hash, git state, prompt and tool fingerprints, model digest and settings for every run |
 
@@ -45,19 +47,27 @@ cp .env.example .env                                # optional keys: TAVILY_API_
 .venv/bin/python -m unittest discover -s tests      # no Ollama or API keys needed
 ```
 
-Chat with the agent:
+Chat with the agent. The default profile is `minimal`, the bare harness; `full` turns on every scaffold.
 
 ```bash
-.venv/bin/python -m local_agent_lab --num-ctx 32k
+.venv/bin/agent-lab --profile full --num-ctx 32k
 ```
 
-Run one task as an experiment. Choose the context window with `--num-ctx`: `4k`, `8k`, `16k`, `32k`, `40k`
-or a token count. Label the setup with `--variant`.
+Run one task as an experiment. Choose the profile with `--profile`, adjust it with `--scaffolds
+"-completion_check"`, and set the context window with `--num-ctx` (`4k`, `8k`, `16k`, `32k`, `40k` or a token
+count).
 
 ```bash
-.venv/bin/python -m local_agent_lab.experiments.runner \
+.venv/bin/agent-lab experiment \
   --task-id research-state-malformed-results \
-  --models qwen3:8b --no-think --num-ctx 32k --variant baseline
+  --models qwen3:8b --no-think --num-ctx 32k --profile full
+```
+
+Make a profile for your model, and it is picked automatically whenever that model runs:
+
+```bash
+.venv/bin/agent-lab profiles new qwen3-8b --from full --model qwen3:8b
+.venv/bin/agent-lab profiles
 ```
 
 Results are written to `experiment_runs/<run_id>/`. Add `--judge openai` for the LLM judge.
@@ -67,6 +77,8 @@ run tasks against them.
 
 ## Documentation
 
+- [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md): the base harness, each scaffold, profiles, and how to write a
+  scaffold.
 - [docs/USAGE.md](docs/USAGE.md): setup, the agent CLI, tools, standalone evaluation, examples and
   troubleshooting.
 - [docs/GUIDE.md](docs/GUIDE.md): architecture, the request lifecycle, data and permissions, and the

@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 from local_agent_lab import provenance
-from local_agent_lab.core.agent import Agent
-from tests.test_tool_dispatch import FakeDispatcher, FakeOllama, response, settings
+from local_agent_lab.scaffolds import PromptFragment
+from tests.test_tool_dispatch import Agent, FakeDispatcher, FakeOllama, response, settings
 
 
 class ProvenanceTests(unittest.IsolatedAsyncioTestCase):
@@ -64,7 +64,10 @@ class ProvenanceTests(unittest.IsolatedAsyncioTestCase):
         json.dumps(context)
         self.assertEqual(context["code"], provenance.code_provenance())
         self.assertEqual(context["model"], {"name": "fake-model", "digest": "sha256:abc"})
-        self.assertEqual(context["harness"], {"variant": "task-state-refresh"})
+        self.assertEqual(context["harness"]["variant"], "task-state-refresh")
+        self.assertEqual(context["harness"]["profile"]["name"], "full")
+        self.assertEqual(context["harness"]["scaffolds"], agent.scaffolds.names)
+        self.assertEqual(len(context["harness"]["scaffolds_fingerprint"]), 16)
         self.assertEqual(context["settings"]["ollama_model"], "qwen3:8b")
         self.assertIsInstance(context["settings"]["workspace_root"], str)
         self.assertIn("system_prompt", context["prompt_fingerprints"])
@@ -75,7 +78,7 @@ class ProvenanceTests(unittest.IsolatedAsyncioTestCase):
         agent = Agent(settings(), FakeDispatcher(), FakeOllama([]))
         before = agent.run_context()["prompt_fingerprints"]["system_prompt"]
 
-        agent.SYSTEM_PROMPT = Agent.SYSTEM_PROMPT + "\nExtra rule."
+        agent.base_fragments.append(PromptFragment("implementation", 99, "- Extra rule."))
 
         self.assertNotEqual(agent.run_context()["prompt_fingerprints"]["system_prompt"], before)
 

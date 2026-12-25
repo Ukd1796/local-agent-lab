@@ -30,12 +30,13 @@ sys.path.insert(0, str(AGENT_PROJECT))
 from local_agent_lab.evaluation import (  # noqa: E402
     FinalEnvironment, OpenAIJudge, TestExecution, evaluate, summarize_test_output,
 )
-from local_agent_lab import provenance  # noqa: E402
+from local_agent_lab import profiles, provenance  # noqa: E402
+from local_agent_lab.scaffolds import parse_changes  # noqa: E402
 from local_agent_lab.core.agent import Agent  # noqa: E402
 from local_agent_lab.config import NUM_CTX_PRESETS, Settings, parse_num_ctx  # noqa: E402
 from local_agent_lab.models import LocalOllama  # noqa: E402
 from local_agent_lab.task_spec import TaskSpec  # noqa: E402
-from local_agent_lab.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
+from local_agent_lab.scaffolds.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
 from local_agent_lab.tools import ToolDispatcher  # noqa: E402
 
 
@@ -151,7 +152,7 @@ def _acceptance_check(task_id: str, project: Path) -> tuple[bool | None, str | N
     label: str | None = None
     if task_id == "research-state-malformed-results":
         label = "malformed_search_state_payloads_safe"
-        code = r'''from local_agent_lab.research_state import ResearchStateManager
+        code = r'''from local_agent_lab.scaffolds.research_state import ResearchStateManager
 m = ResearchStateManager()
 m.record_search("valid", '{"results":[{"title":"kept","url":"https://example.test/a","snippet":"kept snippet"}]}')
 before = (list(m.state.candidate_sources), list(m.state.candidate_snippets))
@@ -193,16 +194,15 @@ async def _run_model(
     tasks: list[dict[str, Any]],
     model_root: Path,
     dataset: dict[str, Any],
-    ollama_think: bool,
+    harness: dict[str, Any],
     judge: OpenAIJudge | None,
     base_commit: str,
     variant: str | None = None,
-    num_ctx: int = 32_768,
 ) -> dict[str, Any]:
     model_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f"qwen-swe-{_safe_name(model_name)}-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix=f"agent-lab-{_safe_name(model_name)}-") as temp_dir:
         return await _run_model_in_workspace(
-            model_name, tasks, model_root, dataset, Path(temp_dir), ollama_think, judge, base_commit, variant, num_ctx,
+            model_name, tasks, model_root, dataset, Path(temp_dir), harness, judge, base_commit, variant,
         )
 
 
@@ -212,12 +212,12 @@ async def _run_model_in_workspace(
     model_root: Path,
     dataset: dict[str, Any],
     workspace_root: Path,
-    ollama_think: bool,
+    harness: dict[str, Any],
     judge: OpenAIJudge | None,
     base_commit: str,
     variant: str | None = None,
-    num_ctx: int = 32_768,
 ) -> dict[str, Any]:
+    """``harness``: the defaults, the --profile/--scaffolds request and the explicit flag values."""
     project = (workspace_root / dataset.get("repository", {}).get("path", ".")).resolve()
     _create_snapshot(workspace_root, base_commit)
     settings = Settings(
@@ -230,13 +230,17 @@ async def _run_model_in_workspace(
         max_context_chars=48000,
         max_tool_result_chars=12000,
         verbose=False,
-        ollama_think=ollama_think,
-        num_ctx=num_ctx,
+        ollama_think=harness["default_think"],
+        num_ctx=harness["default_num_ctx"],
     )
+    profile = profiles.select(model_name, harness["profile"]).with_scaffold_changes(harness["scaffold_changes"])
+    settings = profile.apply_settings(settings, **harness["explicit"])
+    print(f"  profile: {profile.name} ({profile.selected_by}); scaffolds: {', '.join(profile.scaffolds) or 'none'}; "
+          f"num_ctx={settings.num_ctx:,} think={settings.ollama_think}", flush=True)
     dispatcher = ToolDispatcher(settings, workspace_access=True)
     model = LocalOllama(settings)
     await model.check_model()
-    agent = Agent(settings, dispatcher, model)
+    agent = Agent(settings, dispatcher, model, profile.build_scaffolds())
     agent.harness_options = {"runner": "local_agent_lab.experiments.runner", "variant": variant}
 
     task_results: list[dict[str, Any]] = []
@@ -352,8 +356,10 @@ async def _run_model_in_workspace(
         "model": model_name,
         "model_digest": model.model_digest,
         "variant": variant,
-        "ollama_think": ollama_think,
-        "num_ctx": num_ctx,
+        "profile": profile.to_dict(),
+        "ollama_think": settings.ollama_think,
+        "num_ctx": settings.num_ctx,
+        "max_tool_iterations": settings.max_tool_iterations,
         "agent_code": provenance.code_provenance(),
         "semantic_judge": judge.model if judge else None,
         "base_commit": base_commit,
@@ -371,8 +377,8 @@ def _load_tasks(dataset: dict[str, Any], task_count: int) -> list[dict[str, Any]
     return sorted(dataset["tasks"], key=lambda task: task["sequence"])[:task_count]
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="agent-lab experiment", description=__doc__)
     parser.add_argument("--models", default="qwen3:8b,qwen3:14b", help="Comma-separated Ollama model tags")
     parser.add_argument(
         "--tasks", type=int, default=None,
@@ -385,6 +391,14 @@ def main() -> None:
     parser.add_argument(
         "--variant",
         help="Free-text label for the harness/code variant under test (recorded in traces and reports)",
+    )
+    parser.add_argument(
+        "--profile",
+        help="Harness profile for every model (default: per model, a profile matching it, else minimal)",
+    )
+    parser.add_argument(
+        "--scaffolds", default="", metavar="CHANGES",
+        help='Adjust the profile\'s scaffolds, e.g. "+test_added_check,-research_state"',
     )
     parser.add_argument(
         "--think",
@@ -403,25 +417,30 @@ def main() -> None:
         "--judge", choices=("none", "openai"), default="none",
         help="Optionally assess each task trajectory with GPT-4o mini (requires OPENAI_API_KEY).",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.task_id and args.tasks is not None:
         parser.error("--task-id and --tasks cannot be used together")
     if not DATASET_PATH.is_file():
         parser.error(f"Dataset not found: {DATASET_PATH}")
-    if args.think is None:
-        raw_think = os.environ.get("OLLAMA_THINK", "true").strip().lower()
-        if raw_think in {"1", "true", "yes", "on"}:
-            ollama_think = True
-        elif raw_think in {"0", "false", "no", "off"}:
-            ollama_think = False
-        else:
-            parser.error("OLLAMA_THINK must be a boolean (true/false, yes/no, on/off, or 1/0)")
-    else:
-        ollama_think = args.think
-
+    raw_think = os.environ.get("OLLAMA_THINK", "true").strip().lower()
+    if raw_think not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+        parser.error("OLLAMA_THINK must be a boolean (true/false, yes/no, on/off, or 1/0)")
     try:
-        num_ctx = args.num_ctx or parse_num_ctx(os.environ.get("OLLAMA_NUM_CTX", "32k"))
+        default_num_ctx = parse_num_ctx(os.environ.get("OLLAMA_NUM_CTX", "32k"))
     except ValueError as exc:
+        parser.error(str(exc))
+    # Precedence: command-line flags, then the profile's [settings], then these defaults (.env).
+    harness = {
+        "default_think": raw_think in {"1", "true", "yes", "on"},
+        "default_num_ctx": default_num_ctx,
+        "profile": args.profile,
+        "scaffold_changes": parse_changes(args.scaffolds),
+        "explicit": {"ollama_think": args.think, "num_ctx": args.num_ctx},
+    }
+    try:
+        for model_name in [item.strip() for item in args.models.split(",") if item.strip()]:
+            profiles.select(model_name, args.profile).with_scaffold_changes(harness["scaffold_changes"])
+    except profiles.ProfileError as exc:
         parser.error(str(exc))
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     if args.tasks is not None and not 1 <= args.tasks <= len(dataset["tasks"]):
@@ -446,14 +465,12 @@ def main() -> None:
     run_root = args.output_dir / timestamp
     run_root.mkdir(parents=True, exist_ok=False)
     reports = []
-    print(f"Ollama thinking: {'enabled' if ollama_think else 'disabled'}", flush=True)
-    print(f"Context window: {num_ctx:,} tokens", flush=True)
     for model_name in [item.strip() for item in args.models.split(",") if item.strip()]:
         print(f"Running {len(tasks)} task(s) with {model_name}", flush=True)
         model_root = run_root / _safe_name(model_name)
         report = asyncio.run(
             _run_model(
-                model_name, tasks, model_root, dataset, ollama_think, judge, base_commit, args.variant, num_ctx,
+                model_name, tasks, model_root, dataset, harness, judge, base_commit, args.variant,
             )
         )
         reports.append(report)
@@ -464,6 +481,8 @@ def main() -> None:
     comparison = {
         "run_id": timestamp,
         "variant": args.variant,
+        "requested_profile": args.profile,
+        "scaffold_changes": harness["scaffold_changes"],
         # base_commit is the target workspace; agent_code is the agent that ran (live working tree).
         "base_commit": base_commit,
         "agent_code": agent_code,

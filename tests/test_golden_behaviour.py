@@ -20,9 +20,12 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from local_agent_lab.core.agent import Agent
+from dataclasses import asdict
+
+from local_agent_lab import profiles
+from local_agent_lab.core.agent import Agent as BaseAgent
 from local_agent_lab.tools import ToolDispatcher
-from tests.test_tool_dispatch import FakeOllama, response, settings, tool_call
+from tests.test_tool_dispatch import Agent, FakeOllama, response, settings, tool_call
 
 GOLDEN_DIR = Path(__file__).with_name("golden")
 VOLATILE_KEYS = {"timestamp", "elapsed_ms", "run_context"}
@@ -174,6 +177,38 @@ class GoldenBehaviourTests(unittest.IsolatedAsyncioTestCase):
             response(tool_calls=[tool_call("search_files", {"query": "helper_2"})]),
             response("Helpers add a constant to their input."),
         ], max_tool_iterations=2)
+
+
+    def test_full_profile_tool_definitions_match_snapshot(self):
+        # Recorded from the pre-scaffold code: guard sentences and the overwrite flag must be unchanged.
+        dispatcher = ToolDispatcher(settings(), workspace_access=True)
+        Agent(settings(), dispatcher, RecordingOllama([]))
+        expected = json.loads((GOLDEN_DIR / "tool_definitions.json").read_text(encoding="utf-8"))
+        self.assertEqual([asdict(tool) for tool in dispatcher.list_tools()], expected)
+
+    async def test_minimal_profile_is_the_bare_harness(self):
+        root = self.workspace()
+        config = replace(settings(), workspace_root=root, max_tool_iterations=10)
+        model = RecordingOllama([
+            response(tool_calls=[tool_call("write_file", {"path": "pkg/state.py", "content": "def f(:\n"})]),
+            response("Rewrote pkg/state.py."),
+        ])
+        minimal = profiles.resolve("minimal").build_scaffolds()
+        agent = BaseAgent(config, ToolDispatcher(config, workspace_access=True), model, minimal)
+
+        result = await agent.ask("Rewrite pkg/state.py and add a test.")
+
+        self.assertEqual(result.answer, "Rewrote pkg/state.py.")
+        self.assertFalse([request for request in model.requests if request["kind"] == "chat"])  # no task-state call
+        system = [m["content"] for request in model.requests for m in request["messages"] if m["role"] == "system"]
+        self.assertEqual(set(system), {agent.system_prompt()})  # only the base prompt, every request
+        for text in ("Task State", "find_function_or_method", "truncated"):
+            self.assertNotIn(text, agent.system_prompt())
+        self.assertEqual((root / "pkg/state.py").read_text(encoding="utf-8"), "def f(:\n")  # no guards
+        kinds = {event.kind.value for event in result.trace.events}
+        self.assertNotIn("completion_check", kinds)
+        self.assertNotIn("state_updated", kinds)
+        self.assertEqual(result.trace.run_context["harness"]["scaffolds"], [])
 
 
 if __name__ == "__main__":

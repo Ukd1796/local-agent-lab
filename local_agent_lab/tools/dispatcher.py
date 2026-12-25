@@ -130,6 +130,7 @@ class ToolDispatcher:
     def __init__(self, settings: Settings, *, workspace_access: bool = False) -> None:
         self.settings = settings
         self.workspace_access = workspace_access
+        self.tool_text: set[str] = set()
         self.filesystem = WorkspaceFiles(settings.workspace_root)
         self._tools: dict[str, dict[str, Any]] = {}
         self.register_tool(
@@ -212,30 +213,32 @@ class ToolDispatcher:
         )
         self.register_tool(
             name="write_file",
-            description=(
-                "Create a new UTF-8 text file under the workspace root. Use only when the user asks to create or change files. "
-                "An existing file is refused unless overwrite is true; to change part of an existing file, use edit_file. "
-                "Python files must remain valid Python. Report every modified path."
-            ),
+            description=[
+                "Create a new UTF-8 text file under the workspace root. Use only when the user asks to create or change files. ",
+                ("overwrite_guard", "An existing file is refused unless overwrite is true; to change part of an existing file, use edit_file. "),
+                ("compile_guard", "Python files must remain valid Python. "),
+                "Report every modified path.",
+            ],
             parameters={"type": "object", "properties": {
                 "path": {"type": "string", "description": "Destination path relative to the workspace root"},
                 "content": {"type": "string", "description": "Complete file contents"},
-                "overwrite": {
-                    "type": "boolean",
-                    "description": "Set true only to replace an entire existing file; defaults to false",
-                },
             }, "required": ["path", "content"]},
+            optional_properties={"overwrite_guard": {"overwrite": {
+                "type": "boolean",
+                "description": "Set true only to replace an entire existing file; defaults to false",
+            }}},
             handler=self.filesystem.write_file,
             workspace_only=True,
         )
         self.register_tool(
             name="edit_file",
-            description=(
-                "Replace one exact text block in an existing workspace file. The old_text must match exactly once; otherwise no change is made "
-                "and the error shows the closest matching lines to copy from. To add code, use nearby existing lines as old_text and "
-                "repeat them in new_text with the addition. Python files must remain valid Python. "
-                "Use this for focused changes after reading the file."
-            ),
+            description=[
+                "Replace one exact text block in an existing workspace file. The old_text must match exactly once; otherwise no change is made",
+                ("edit_hints", " and the error shows the closest matching lines to copy from"),
+                ". To add code, use nearby existing lines as old_text and repeat them in new_text with the addition. ",
+                ("compile_guard", "Python files must remain valid Python. "),
+                "Use this for focused changes after reading the file.",
+            ],
             parameters={"type": "object", "properties": {
                 "path": {"type": "string", "description": "Existing file path relative to the workspace root"},
                 "old_text": {"type": "string", "description": "Exact existing text to replace, including whitespace"},
@@ -268,19 +271,50 @@ class ToolDispatcher:
         self,
         *,
         name: str,
-        description: str,
+        description: str | list[str | tuple[str, str]],
         parameters: dict[str, Any],
         handler: Callable[[dict[str, Any]], Any],
         workspace_only: bool = False,
+        optional_properties: dict[str, dict[str, Any]] | None = None,
     ) -> None:
-        """Register another tool so the model can select it by name and description."""
+        """Register another tool so the model can select it by name and description.
+
+        ``description`` may be a list of parts; a ``(tag, text)`` part, and each entry of
+        ``optional_properties[tag]``, is included only while a scaffold enables ``tag``
+        (see ``set_tool_text``). This lets a guard scaffold own the sentences describing it.
+        """
         if not name or name in self._tools:
             raise ValueError(f"Tool name is empty or already registered: {name!r}")
         self._tools[name] = {
-            "tool_definition": ToolDefinition(name, description, parameters),
+            "description": description,
+            "parameters": parameters,
+            "optional_properties": optional_properties or {},
             "handler": handler,
             "workspace_only": workspace_only,
         }
+
+    def set_tool_text(self, tags: set[str]) -> None:
+        """Choose which tagged description parts and properties are shown (from the enabled scaffolds)."""
+        self.tool_text = set(tags)
+
+    def _definition(self, name: str) -> ToolDefinition:
+        tool = self._tools[name]
+        description = tool["description"]
+        if not isinstance(description, str):
+            description = "".join(
+                part if isinstance(part, str) else part[1]
+                for part in description
+                if isinstance(part, str) or part[0] in self.tool_text
+            )
+        parameters = tool["parameters"]
+        extra = {
+            key: schema
+            for tag, properties in tool["optional_properties"].items() if tag in self.tool_text
+            for key, schema in properties.items()
+        }
+        if extra:
+            parameters = {**parameters, "properties": {**parameters["properties"], **extra}}
+        return ToolDefinition(name, description, parameters)
 
     @property
     def tools(self) -> tuple[str, ...]:
@@ -291,7 +325,7 @@ class ToolDispatcher:
 
     def list_tools(self) -> list[ToolDefinition]:
         """Return provider-neutral definitions for tools available this session."""
-        return [self._tools[name]["tool_definition"] for name in self.tools]
+        return [self._definition(name) for name in self.tools]
 
     def tool_definitions(self) -> list[ToolDefinition]:
         """Alias for the provider-neutral tool catalogue."""

@@ -9,8 +9,9 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
 
-from .models import ModelClient, ModelError
-from .trace import RunTrace
+from ..models import ModelClient, ModelError
+from ..trace import RunTrace
+from .base import PromptFragment, Scaffold, TurnContext
 
 
 logger = logging.getLogger("local-agent-lab")
@@ -271,3 +272,70 @@ class TaskStateManager:
         if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
             raise TypeError("constraint updates must be lists of strings")
         return [item.strip() for item in value if item.strip()]
+
+
+TASK_STATE_BULLET = """- Follow the `files_to_inspect`, `files_to_modify`, and `files_to_avoid` paths recorded in Task State. Treat
+  modify and avoid paths as task constraints. If no target path is identified, discover suitable files from the
+  workspace before editing; do not invent a destination before inspecting the repository."""
+
+
+def recent_dialogue(history: list[list[dict[str, Any]]], max_turns: int) -> list[dict[str, str]]:
+    """The immediately preceding user/assistant exchange, for the task-state updater."""
+    recent: list[dict[str, str]] = []
+    for message in reversed([message for turn in history[-max_turns:] for message in turn]):
+        role = message.get("role")
+        content = message.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str) or not content:
+            continue
+        if role == "assistant" and message.get("tool_calls"):
+            continue
+        if len(content) > 5_000:
+            content = content[:2_500] + "\n[... middle omitted ...]\n" + content[-2_500:]
+        recent.append({"role": role, "content": content})
+        if len(recent) == 2:
+            break
+    return list(reversed(recent))
+
+
+class TaskStateScaffold(Scaffold):
+    name = "task_state"
+    summary = (
+        "Keeps a structured task ledger (objective, subtask, constraints, files to inspect/modify/avoid), "
+        "updated by an extra structured model call at the start of every turn."
+    )
+
+    def __init__(self) -> None:
+        self.manager: TaskStateManager | None = None
+
+    def prompt_fragments(self, settings) -> list[PromptFragment]:
+        return [PromptFragment("workspace", 30, TASK_STATE_BULLET)]
+
+    def prompts(self) -> dict[str, Any]:
+        return {"UPDATE_SYSTEM_PROMPT": UPDATE_SYSTEM_PROMPT, "TASK_STATE_SCHEMA": TASK_STATE_SCHEMA}
+
+    async def start_turn(self, ctx: TurnContext) -> None:
+        if self.manager is None or self.manager.model is not ctx.model:
+            self.manager = TaskStateManager(ctx.model, ctx.show_context)
+        try:
+            state = await self.manager.update(
+                ctx.prompt, recent_dialogue(ctx.history, ctx.settings.max_history_turns), trace=ctx.trace,
+            )
+        except TaskStateUpdateError as exc:
+            logger.warning("[TASK] Stopping turn because state update failed: %s", exc)
+            ctx.end_turn(TASK_STATE_ERROR_MESSAGE, status="error", remember=False)
+            return
+        if ctx.settings.verbose:
+            logger.debug("[TASK] objective=%r current_subtask=%r", state.objective, state.current_subtask)
+        ctx.state.update(
+            objective=state.objective,
+            current_subtask=state.current_subtask,
+            constraints=list(state.constraints),
+            files_to_inspect=list(state.files_to_inspect),
+            files_to_modify=list(state.files_to_modify),
+            files_to_avoid=list(state.files_to_avoid),
+        )
+        ctx.add_system_message(self.manager.state_message()["content"], key="task_state")
+
+    def reset(self) -> None:
+        if self.manager is not None:
+            self.manager.reset()

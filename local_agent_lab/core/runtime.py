@@ -7,12 +7,16 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..config import Settings
 from ..models import ModelClient, ModelError
+from ..scaffolds.base import ToolCall, TurnContext
 from ..tools.interface import ToolInterface
 from ..trace import RunTrace
+
+if TYPE_CHECKING:
+    from ..scaffolds.registry import ScaffoldSet
 
 
 logger = logging.getLogger("local-agent-lab")
@@ -180,15 +184,15 @@ class Runtime:
         current_user_index: int,
         on_event: Callable[[str, str], None] | None = None,
         emit_content: bool = True,
-        on_tool_result: Callable[[str, Any, str], None] | None = None,
-        completion_check: Callable[[str, int], str | None] | None = None,
+        scaffolds: ScaffoldSet | None = None,
+        ctx: TurnContext | None = None,
     ) -> RuntimeResult:
         """Run the bounded model/tool cycle and return its final draft and trace.
 
-        ``completion_check(draft, nudges_so_far)`` runs whenever the model replies without
-        tool calls. A returned message means required work is still unapplied: the draft and
-        the message are added to the context and the loop continues. The callback owns the
-        nudge budget; returning None accepts the draft as the final answer.
+        With ``scaffolds`` and their turn ``ctx``, each tool call goes through ``before_tool``
+        and ``after_tool``, and a reply without tool calls goes through ``check_final``: a
+        returned reminder adds the draft and the reminder to the context and the loop
+        continues (each scaffold owns its reminder budget).
         """
         called_tools: list[str] = []
         tool_results: list[str] = []
@@ -201,7 +205,7 @@ class Runtime:
                 emit_content=emit_content,
             )
             if not tool_calls:
-                nudge = completion_check(content, nudges) if completion_check else None
+                nudge = scaffolds.check_final(ctx, content, nudges) if scaffolds and ctx else None
                 if nudge:
                     nudges += 1
                     # Transient: kept in this request's context, not in conversation history.
@@ -219,14 +223,20 @@ class Runtime:
                 trace.record_tool_call(name, arguments)
                 if on_event:
                     on_event("tool_start", name)
-                result = await self.tools.dispatch(name, arguments)
+                call = ToolCall(name, arguments)
+                blocked = await scaffolds.before_tool(ctx, call) if scaffolds and ctx else None
+                call.result = blocked if blocked is not None else await self.tools.dispatch(name, arguments)
+                if ctx is not None:
+                    if name in {"edit_file", "write_file"} and isinstance(arguments, dict) and call.succeeded:
+                        ctx.modified_paths.append(str(arguments.get("path", "")))
+                    if scaffolds:
+                        scaffolds.after_tool(ctx, call)
+                result = call.result
                 called_tools.append(name)
                 tool_results.append(result)
                 model_result = self._tool_result_for_model(result)
                 result_truncated = self._is_truncated_tool_result(model_result)
                 trace.record_tool_result(name, result, model_result_truncated=result_truncated)
-                if on_tool_result:
-                    on_tool_result(name, arguments, result)
                 tool_message = {
                     "role": "tool",
                     "tool_name": name,
@@ -234,33 +244,9 @@ class Runtime:
                 }
                 messages.append(tool_message)
                 current_turn.append(tool_message)
-                if result_truncated:
-                    if name == "read_file":
-                        full_file_read = (
-                            isinstance(arguments, dict)
-                            and arguments.get("start_line") is None
-                            and arguments.get("end_line") is None
-                        )
-                        next_step = (
-                            "Do not repeat the full-file read or scan adjacent chunks. For a named Python "
-                            "function, method, class, or test, call find_function_or_method with this path "
-                            "and symbol; for other test names or text, call search_files with a narrow file "
-                            "pattern. Then read only the matching line range. If the task truly requires the "
-                            "whole file, continue with bounded ranges after locating the relevant sections."
-                            if full_file_read else
-                            "Use find_function_or_method or search_files to locate the exact relevant symbol "
-                            "before another read. If its location is already known, reduce this range and avoid "
-                            "overlapping adjacent chunks."
-                        )
-                    else:
-                        next_step = "Use a narrower query or pattern to retrieve only the relevant matches."
-                    messages.append({
-                        "role": "system",
-                        "content": (
-                            f"The {name} tool returned a successful but truncated result; this is not an error. "
-                            f"{next_step} Do not ask the user to perform this follow-up."
-                        ),
-                    })
+                if ctx is not None:
+                    # Follow-ups queued by after_tool hooks (e.g. reading_strategy's truncation guidance).
+                    messages.extend(ctx.take_queued())
                 logger.info("[TOOL] %s completed", name)
                 if on_event:
                     on_event("tool_end", name)

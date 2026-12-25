@@ -50,17 +50,17 @@ DEBUGGING = TaskSpec(
 CODE_UNDERSTANDING = TaskSpec(
     task_id="research-state-integration-explanation",
     task_type="code_understanding",
-    instruction="Explain how research_state.py is used by agent.py.",
+    instruction="Explain how the research_state scaffold is used by the agent.",
     constraints=["Base the explanation on inspected source.", "Separate confirmed behavior from inference."],
     expected_outcome=(
-        "Explain the research-state fields and lifecycle, and trace how Agent initializes it, updates its "
+        "Explain the research-state fields and lifecycle, and trace how the scaffold is created, updates its "
         "objective, records web-search results, and includes the state in model context."
     ),
     evaluation_config={
-        "required_evidence_files": ["local_agent_lab/research_state.py", "local_agent_lab/core/agent.py"],
+        "required_evidence_files": ["local_agent_lab/scaffolds/research_state.py", "local_agent_lab/core/agent.py"],
         "expected_behavior": [
             "Research state is cleared when the active objective changes",
-            "Successful web search results are recorded by the agent",
+            "Successful web search results are recorded by the scaffold",
             "The research state is supplied as a system message to answer generation",
         ],
         "required_tools": ["read_file"],

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+
+MAX_COMPLETION_NUDGES = 2  # completion_check's default max_nudges
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from local_agent_lab.core.agent import MAX_COMPLETION_NUDGES, Agent, _collectable_tests, _is_test_file
-from tests.test_tool_dispatch import FakeOllama, WorkspaceFakeDispatcher, response, settings, tool_call
+from local_agent_lab.scaffolds.completion import collectable_tests as _collectable_tests, is_test_file as _is_test_file
+from tests.test_tool_dispatch import Agent, FakeOllama, WorkspaceFakeDispatcher, response, settings, tool_call
 
 
 def task_update(files_to_modify: list[str]) -> dict:

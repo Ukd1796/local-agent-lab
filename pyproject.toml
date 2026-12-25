@@ -35,3 +35,6 @@ agent-lab = "local_agent_lab.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["local_agent_lab*"]
+
+[tool.setuptools.package-data]
+"local_agent_lab.profiles" = ["*.toml"]
