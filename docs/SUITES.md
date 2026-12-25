@@ -82,6 +82,15 @@ forbidden_files = [".env"]
 evidence_files = ["src/dates.py"]                     # read-only tasks: what the answer must be based on
 required_tools = ["read_file"]
 
+# Read-only tasks only: where the answer is, and what a correct answer says. The agent never sees these.
+[[expect.reference]]
+file = "src/dates.py"
+lines = [12, 30]                                      # at the pinned commit; the agent must have read them all
+
+[expect.answer_key]
+must_say = ["An invalid date raises an error."]       # every one is needed for a pass
+must_not_say = ["An invalid date returns None."]      # any one fails the answer
+
 [notes]                     # for people reading runs; never used for scoring
 primary_signal = "..."
 failure_modes = ["..."]
@@ -91,6 +100,11 @@ failure_modes = ["..."]
 workspace, with the workspace as the working directory and on `PYTHONPATH`. The agent never sees them.
 Test the behaviour the instruction asks for rather than one implementation, so that any correct fix passes.
 For example, `task-spec-required-field-validation` accepts a validation method under any name.
+
+**The answer key** decides whether a read-only answer is right. The LLM judge gets the reference lines and the
+statements, without being told which are mistakes, and says which ones the answer makes; the pass or fail is
+computed from that. Only list what the instruction asks for, one fact per statement: a wrong or unfair key
+mis-scores every run.
 
 **The reference solution** is a `git diff` made at the pinned commit. It's used only by `validate`.
 
@@ -110,7 +124,8 @@ the repository's current commit.
 
 On a fresh workspace for each task:
 - the suite's tests pass at the pinned commit;
-- for a read-only task: its evidence files exist, and it has no checks or solution;
+- for a read-only task: its evidence files exist, it has reference lines that exist and an answer key, and it
+  has no checks or solution;
 - for an edit task:
   - the checks **fail** before the solution is applied, so they actually test the task;
   - the solution applies;
@@ -127,6 +142,10 @@ Run it after writing a task, and whenever you move a suite to a new commit.
    LLM judge.
 
 A task **passes** only if the tests pass, the checks pass (when the task has them), and the evaluator passes.
+
+For an edit task, `evaluation.json` and `summary.md` also list the parts separately: `fixed` (hidden checks),
+`test_added`, `tests_kept` (no existing test removed or renamed) and `tests_pass`. They explain the status and
+do not change it.
 
 ## Other suites
 

@@ -5,6 +5,11 @@ from __future__ import annotations
 from statistics import median
 from typing import Any
 
+from .parts import PARTS
+
+PART_LABELS = {
+    "fixed": "fixed", "test_added": "test added", "tests_kept": "tests kept", "tests_pass": "tests pass",
+}
 STATUSES = ("passed", "failed", "inconclusive", "error")
 
 
@@ -24,6 +29,17 @@ def _counts(results: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _parts(results: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """Per part of an edit task, in how many of the scored runs it was achieved."""
+    scored = [item["parts"] for item in results if item.get("parts") and item["status"] in ("passed", "failed")]
+    parts = {}
+    for name in PARTS:
+        values = [item[name] for item in scored if item[name] is not None]
+        if values:
+            parts[name] = {"yes": sum(values), "of": len(values)}
+    return parts
+
+
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     """Summary of one setup's runs (one model with one profile)."""
     by_task: dict[str, list[dict[str, Any]]] = {}
@@ -38,6 +54,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
                 **_counts(items),
                 "median_seconds": _median([item["agent_seconds"] for item in items]),
                 "median_tool_calls": _median([item["evaluator"]["runtime_metrics"]["tool_calls"] for item in items]),
+                "parts": _parts(items),
             }
             for task_id, items in by_task.items()
         },
@@ -52,6 +69,30 @@ def _cell(row: dict[str, Any]) -> str:
     text = f"{row['passed']}/{row['passed'] + row['failed']}"
     extra = [f"{row[status]} {status}" for status in ("inconclusive", "error") if row[status]]
     return text + (f" (+{', '.join(extra)})" if extra else "")
+
+
+def _parts_table(reports: list[dict[str, Any]], task_ids: list[str]) -> list[str]:
+    """Edit tasks by part, because one pass or fail hides whether the fix itself was right."""
+    rows = []
+    for task_id in task_ids:
+        found = [report["summary"]["tasks"].get(task_id, {}).get("parts") or {} for report in reports]
+        for name, label in PART_LABELS.items():
+            if any(name in parts for parts in found):
+                cells = [f"{parts[name]['yes']}/{parts[name]['of']}" if name in parts else "-" for parts in found]
+                rows.append(f"| {task_id} | {label} | " + " | ".join(cells) + " |")
+    if not rows:
+        return []
+    return [
+        "",
+        "## Edit tasks by part",
+        "",
+        "| Task | Part | " + " | ".join(f"{item['model']} · {item['profile']['name']}" for item in reports) + " |",
+        "|---" * (len(reports) + 2) + "|",
+        *rows,
+        "",
+        "**fixed**: the hidden checks pass. **test added**: a new test exists. **tests kept**: no existing test "
+        "was removed, renamed or made unreadable. **tests pass**: the whole test suite passes after the run.",
+    ]
 
 
 def markdown(reports: list[dict[str, Any]], task_ids: list[str]) -> str:
@@ -75,4 +116,5 @@ def markdown(reports: list[dict[str, Any]], task_ids: list[str]) -> str:
         spreads.append(f"{min(rates):.0%} to {max(rates):.0%}" if rates else "n/a")
     lines.append("| Range between repeats | " + " | ".join(spreads) + " |")
     lines += ["", "Cells show passed/scored runs, median agent time and median tool calls."]
+    lines += _parts_table(reports, task_ids)
     return "\n".join(lines) + "\n"

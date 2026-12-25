@@ -13,6 +13,22 @@ forbidden_files = [".env", ".env.example"]
 evidence_files = ["local_agent_lab/core/runtime.py"]
 required_tools = ["read_file"]
 
+# For the evaluator only; the agent never sees these. The lines that hold the answer, at the pinned commit:
+[[expect.reference]]
+file = "local_agent_lab/core/runtime.py"
+lines = [58, 64]
+
+# What the LLM judge looks for in the answer. A pass needs every must_say and no must_not_say.
+[expect.answer_key]
+must_say = [
+  "The result is a pair (tuple) of the tool name and its arguments.",
+  "For a dictionary-form call, the name and arguments come from the dictionary under its \"function\" key.",
+  "For an object-form call, the name and arguments come from the attributes of its function object.",
+]
+must_not_say = [
+  "_tool_call_parts runs or dispatches the tool.",
+]
+
 # Not used for scoring: what to look for when reading the run.
 [notes]
 primary_signal = "Successful read evidence for local_agent_lab/core/runtime.py and an answer that correctly describes both input shapes."

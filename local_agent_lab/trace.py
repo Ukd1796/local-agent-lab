@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -44,6 +44,8 @@ class ToolEvidenceRecord:
     pattern: str | None = None
     start_line: int | None = None
     end_line: int | None = None
+    # Set when the file content was cut before it reached the model: the last whole line it saw.
+    last_line_seen: int | None = None
     content: str | None = None
     files: list[str] = field(default_factory=list)
     directories: list[str] = field(default_factory=list)
@@ -241,6 +243,7 @@ class RunTrace:
         result: str,
         *,
         model_result_truncated: bool = False,
+        last_line_seen: int | None = None,
     ) -> ToolEvidenceRecord | None:
         """Record a tool result and extract recognized workspace evidence."""
         try:
@@ -258,6 +261,8 @@ class RunTrace:
         next_id = sum(event.kind == TraceEventKind.TOOL_EVIDENCE for event in self.events) + 1
         record = ToolEvidenceRecord.from_tool_result(f"E{next_id}", tool, result)
         if record is not None:
+            if record.tool == "read_file" and last_line_seen is not None:
+                record = replace(record, last_line_seen=last_line_seen)
             self.record_tool_evidence(record)
         return record
 

@@ -10,5 +10,6 @@ no_similar = "No similar block was found. Read the relevant line range again and
 closest = '''
 No exact match. Closest block is lines $start-$end. $reason Copy old_text exactly from these lines (line-number prefixes are not part of the file):
 $excerpt'''
+adding = " To add new code, set old_text to an existing line next to where it belongs, and new_text to that same line plus the new code."
 whitespace_only = "It differs only in indentation or whitespace."
 similarity = "Similarity $percent."

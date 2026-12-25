@@ -13,6 +13,7 @@ from typing import Any
 from local_agent_lab.task_spec import TaskSpec
 
 from .models import (
+    AnswerPoint,
     CheckResult,
     ComponentResult,
     EvaluationResult,
@@ -85,6 +86,55 @@ def _read_evidence(trace: ExecutionTrace) -> list[Mapping[str, Any]]:
         and _data(event).get("tool") == "read_file"
         and _data(event).get("success") is True
     ]
+
+
+def _reference_lines(task: TaskSpec) -> list[dict[str, Any]]:
+    """The source lines that hold a read-only task's answer: ``{"file": ..., "lines": [first, last]}``."""
+    value = task.evaluation_config.get("reference", [])
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _reference_check(task: TaskSpec, reads: list[Mapping[str, Any]]) -> CheckResult | None:
+    """Fail when the agent never saw some of the reference lines (blank ones included)."""
+    missing: list[dict[str, Any]] = []
+    references = _reference_lines(task)
+    for item in references:
+        first, last = item["lines"]
+        unseen = set(range(first, last + 1))
+        for read in reads:
+            if not _path_matches(str(read.get("source", "")), item["file"]):
+                continue
+            # A long read is cut before it reaches the model, so its end line can overstate what was seen.
+            end = read.get("last_line_seen") if read.get("last_line_seen") is not None else read.get("end_line")
+            if isinstance(read.get("start_line"), int) and isinstance(end, int):
+                unseen -= set(range(max(first, read["start_line"]), min(last, end) + 1))
+        if unseen:
+            missing.append({**item, "unread_lines": sorted(unseen)})
+    if not references:
+        return None
+    return CheckResult(
+        "reference_lines_read", "fail" if missing else "pass", {"reference": references, "missing": missing},
+    )
+
+
+def _reference_source(task: TaskSpec, environment: FinalEnvironment) -> list[dict[str, Any]]:
+    """The reference lines' text at the start of the run, whatever the agent read or changed."""
+    result = []
+    for item in _reference_lines(task):
+        first, last = item["lines"]
+        text = _lookup(environment.initial_files or environment.files, item["file"])
+        if text is not None:
+            result.append({**item, "content": "".join(text.splitlines(keepends=True)[first - 1:last])})
+    return result
+
+
+def _answer_points(task: TaskSpec) -> list[AnswerPoint]:
+    key = task.evaluation_config.get("answer_key")
+    if not isinstance(key, dict):
+        return []
+    # Neutral, consecutive IDs: the judge must not be able to tell facts from mistakes.
+    statements = [(text, True) for text in key.get("must_say", [])] + [(text, False) for text in key.get("must_not_say", [])]
+    return [AnswerPoint(f"S{number}", text, wanted) for number, (text, wanted) in enumerate(statements, 1)]
 
 
 DEFAULT_MAX_DELETION_RATIO = 0.5
@@ -238,6 +288,9 @@ def _task_outcome(
             "fail" if missing else "pass",
             {"required": required_evidence, "read": evidence_paths, "missing": missing},
         ))
+
+    if reference_check := _reference_check(task, _read_evidence(trace)):
+        checks.append(reference_check)
 
     configured_tests = _config_list(task, "tests_to_run")
     if configured_tests:
@@ -634,6 +687,8 @@ def _trajectory_evaluation(
         rubric=_judge_rubric(expectation["mode"]),
         trace_summary=trace_summary,
         environment_summary=environment_summary,
+        answer_points=_answer_points(task),
+        reference=_reference_source(task, environment),
     )
     try:
         assessment = judge.judge(request)
@@ -650,7 +705,8 @@ def _trajectory_evaluation(
         checks.append(CheckResult(
             "semantic_progress",
             "pass" if assessment.label == "pass" else ("fail" if assessment.label == "fail" else "warning"),
-            {"score": assessment.score, "label": assessment.label, "reason": assessment.reason},
+            {"score": assessment.score, "label": assessment.label, "reason": assessment.reason,
+             **({"answer_points": assessment.points} if assessment.points else {})},
         ))
     return ComponentResult(status=_aggregate(checks), checks=checks, details=details)
 

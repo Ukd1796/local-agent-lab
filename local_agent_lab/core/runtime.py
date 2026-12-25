@@ -22,6 +22,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("local-agent-lab")
 
+EMPTY_REPLY_RETRIES = 2
+EMPTY_REPLY_SEED_STEP = 10_000_000  # Keeps retry seeds apart from those of repeats and attempts.
+READ_TRUNCATED_MARKER = "\n[read_file content truncated; use a narrower line range to inspect more.]"
+
 
 @dataclass
 class RuntimeResult:
@@ -75,7 +79,7 @@ class Runtime:
 
         if isinstance(payload, dict) and isinstance(payload.get("content"), str):
             original = payload["content"]
-            marker = "\n[read_file content truncated; use a narrower line range to inspect more.]"
+            marker = READ_TRUNCATED_MARKER
             payload["content_truncated"] = True
             low, high = 0, len(original)
             best = ""
@@ -118,6 +122,41 @@ class Runtime:
             payload.get("content_truncated") or payload.get("truncated")
         )
 
+    @staticmethod
+    def _last_line_seen(model_result: str) -> int | None:
+        """The last complete line of a file read that reached the model, when its result was cut."""
+        try:
+            payload = json.loads(model_result)
+        except (TypeError, json.JSONDecodeError):
+            return None
+        if not isinstance(payload, dict) or not payload.get("content_truncated"):
+            return None
+        start = payload.get("start_line", 1)
+        return start - 1 + str(payload.get("content", "")).removesuffix(READ_TRUNCATED_MARKER).count("\n")
+
+    async def _reply(self, trace: RunTrace, *args: Any, **kwargs: Any) -> tuple[str, list[Any]]:
+        """One model reply, asked for again when it has neither text nor a tool call.
+
+        Ollama drops output it cannot parse, such as a malformed tool call, so an empty reply is
+        often lost rather than blank. The request stays the same; only a fixed seed changes,
+        because with the same seed the retry would be lost in the same way.
+        """
+        seed = self.settings.seed
+        set_seed = getattr(self.model, "set_seed", None) if seed is not None else None
+        retry = 0
+        try:
+            for retry in range(EMPTY_REPLY_RETRIES + 1):
+                if retry and set_seed:
+                    set_seed(seed + retry * EMPTY_REPLY_SEED_STEP)
+                content, tool_calls = await self._stream_chat(trace, *args, empty_reply_retry=retry, **kwargs)
+                if content.strip() or tool_calls:
+                    break
+                logger.warning("The model's reply was empty (retry %d of %d)", retry, EMPTY_REPLY_RETRIES)
+            return content, tool_calls
+        finally:
+            if retry and set_seed:
+                set_seed(seed)
+
     async def _stream_chat(
         self,
         trace: RunTrace,
@@ -127,8 +166,12 @@ class Runtime:
         current_user_index: int,
         *,
         emit_content: bool,
+        empty_reply_retry: int = 0,
     ) -> tuple[str, list[Any]]:
         content_parts: list[str] = []
+        thinking_chars = 0
+        eval_count: int | None = None
+        done_reason: str | None = None
         tool_calls: list[Any] = []
         prompt_eval_count: int | None = None
         if self.on_context:
@@ -150,9 +193,12 @@ class Runtime:
                 count = getattr(chunk, "prompt_eval_count", None)
                 if count is not None:
                     prompt_eval_count = count
+                eval_count = getattr(chunk, "eval_count", None) or eval_count
+                done_reason = getattr(chunk, "done_reason", None) or done_reason
                 message = chunk.message
                 thinking = getattr(message, "thinking", None) or ""
                 content = getattr(message, "content", None) or ""
+                thinking_chars += len(thinking)
                 if thinking and on_event:
                     on_event("thinking", thinking)
                 if content:
@@ -171,6 +217,11 @@ class Runtime:
             tool_calls=call_names,
             elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
             prompt_eval_count=prompt_eval_count,
+            eval_count=eval_count,
+            done_reason=done_reason,
+            thinking_chars=thinking_chars,
+            empty_reply=not answer_part.strip() and not tool_calls,
+            empty_reply_retry=empty_reply_retry,
         )
         if self.on_context:
             self.on_context(copy.deepcopy(messages), copy.deepcopy(tools), current_user_index, prompt_eval_count)
@@ -201,7 +252,7 @@ class Runtime:
         tool_iterations = 0
         nudges = 0
         while tool_iterations < self.settings.max_tool_iterations:
-            content, tool_calls = await self._stream_chat(
+            content, tool_calls = await self._reply(
                 trace, messages, tool_definitions, on_event, current_user_index,
                 emit_content=emit_content,
             )
@@ -237,7 +288,10 @@ class Runtime:
                 tool_results.append(result)
                 model_result = self._tool_result_for_model(result)
                 result_truncated = self._is_truncated_tool_result(model_result)
-                trace.record_tool_result(name, result, model_result_truncated=result_truncated)
+                trace.record_tool_result(
+                    name, result, model_result_truncated=result_truncated,
+                    last_line_seen=self._last_line_seen(model_result),
+                )
                 tool_message = {
                     "role": "tool",
                     "tool_name": name,
@@ -258,7 +312,7 @@ class Runtime:
         }
         messages.append(final_instruction)
         final_message_index = len(messages) - 1
-        content, _ = await self._stream_chat(
+        content, _ = await self._reply(
             trace, messages, tools=None, on_event=on_event,
             current_user_index=final_message_index,
             emit_content=emit_content,

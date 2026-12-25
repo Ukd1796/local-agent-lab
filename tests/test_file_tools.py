@@ -109,6 +109,24 @@ class FileToolGuardTests(unittest.IsolatedAsyncioTestCase):
         result = await self.call("edit_file", {"path": "pkg/state.py", "old_text": "zzz qqq unrelated", "new_text": "x"})
         self.assertIn("No similar block was found", result["error"])
 
+    async def test_a_long_mismatch_in_a_long_file_is_answered_quickly(self):
+        import time
+
+        block = "".join(
+            f"    def test_case_{number}(self):\n        value = compute({number}, 'name {number * 7}')\n"
+            f"        self.assertEqual(value, {number * 3})\n\n" for number in range(200)
+        )
+        self.path.write_text("class T:\n" + block, encoding="utf-8")
+        old_text = "\n".join(self.path.read_text(encoding="utf-8").splitlines()[401:447]).replace("value", "result")
+        started = time.perf_counter()
+        result = await self.call("edit_file", {"path": "pkg/state.py", "old_text": old_text, "new_text": "x"})
+        self.assertLess(time.perf_counter() - started, 5)  # Took over 20 seconds when every block was compared.
+        self.assertIn("Closest block is lines 402-447", result["error"])
+
+    async def test_new_code_passed_as_old_text_explains_how_to_add_it(self):
+        result = await self.call("edit_file", {"path": "pkg/state.py", "old_text": "zzz qqq unrelated", "new_text": "x"})
+        self.assertIn("To add new code, set old_text to an existing line", result["error"])
+
     async def test_ambiguous_old_text_lists_line_numbers(self):
         self.path.write_text("x = 1\ny = 2\nx = 1\n", encoding="utf-8")
         result = await self.call("edit_file", {"path": "pkg/state.py", "old_text": "x = 1", "new_text": "x = 3"})
