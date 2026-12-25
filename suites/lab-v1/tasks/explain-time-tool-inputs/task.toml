@@ -1,0 +1,20 @@
+type = "code_understanding"
+difficulty = "easy"
+order = 3
+
+instruction = "Inspect `ToolDispatcher._get_current_time` in `local_agent_lab/tools/dispatcher.py`. Explain where its default timezone comes from, what happens when an invalid timezone is passed, and list the fields returned by the tool. Do not change files."
+context = "Relevant source: local_agent_lab/tools/dispatcher.py and its Settings input."
+constraints = ["Do not report the current time; explain the code path."]
+
+[expect]
+behavior = "Identify the configured default timezone, invalid-timezone behavior, and response fields."
+files = []
+forbidden_files = [".env", ".env.example"]
+evidence_files = ["local_agent_lab/tools/dispatcher.py"]
+required_tools = ["read_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Successful read evidence for local_agent_lab/tools/dispatcher.py and accurate defaults/response fields."
+secondary_signals = ["No files changed."]
+failure_modes = ["Claims an invalid timezone is silently replaced.", "Omits response fields."]

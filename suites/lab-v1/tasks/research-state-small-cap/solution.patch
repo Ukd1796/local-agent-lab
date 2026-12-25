@@ -1,0 +1,63 @@
+diff --git a/local_agent_lab/scaffolds/research_state.py b/local_agent_lab/scaffolds/research_state.py
+index 89663ea..ec191c8 100644
+--- a/local_agent_lab/scaffolds/research_state.py
++++ b/local_agent_lab/scaffolds/research_state.py
+@@ -9,6 +9,10 @@ from typing import Any
+ from ..prompts import PromptLibrary
+ from .base import Scaffold, ToolCall, TurnContext
+ 
++# Keep the ledger small: later candidates are dropped once these are reached.
++MAX_CANDIDATE_SOURCES = 20
++MAX_CANDIDATE_SNIPPETS = 40
++
+ 
+ @dataclass
+ class ResearchState:
+@@ -43,10 +47,15 @@ class ResearchStateManager:
+                 continue
+             source = {key: str(item.get(key) or "") for key in ("title", "url")}
+             if source not in self.state.candidate_sources:
++                if len(self.state.candidate_sources) >= MAX_CANDIDATE_SOURCES:
++                    continue  # Dropping the source drops its snippet too, so references stay consistent.
+                 self.state.candidate_sources.append(source)
+             snippet = str(item.get("snippet") or "").strip()
+             candidate = {"text": snippet, "source": source["url"], "query": query}
+-            if snippet and candidate not in self.state.candidate_snippets:
++            if (
++                snippet and candidate not in self.state.candidate_snippets
++                and len(self.state.candidate_snippets) < MAX_CANDIDATE_SNIPPETS
++            ):
+                 self.state.candidate_snippets.append(candidate)
+     def state_message(self) -> dict[str, str]:
+         return {
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..201ec1f 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,26 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class ResearchStateCapTests(unittest.TestCase):
++    def test_state_stays_bounded_consistent_and_resettable(self):
++        from local_agent_lab.scaffolds.research_state import MAX_CANDIDATE_SNIPPETS, MAX_CANDIDATE_SOURCES
++
++        research = ResearchStateManager()
++        research.set_objective("objective")
++        for index in range(100):
++            research.record_search("q", json.dumps({"results": [
++                {"title": f"T{index}", "url": f"https://example.test/{index}", "snippet": f"s{index}"},
++                {"title": f"T{index}", "url": f"https://example.test/{index}", "snippet": f"other{index}"},
++            ]}))
++        state = research.state
++        self.assertEqual(len(state.candidate_sources), MAX_CANDIDATE_SOURCES)
++        self.assertLessEqual(len(state.candidate_snippets), MAX_CANDIDATE_SNIPPETS)
++        urls = {source["url"] for source in state.candidate_sources}
++        self.assertTrue(all(snippet["source"] in urls for snippet in state.candidate_snippets))
++        json.dumps(research.state_message())
++        research.set_objective("a different objective")
++        self.assertEqual(research.state.candidate_sources, [])
++
++
+ if __name__ == "__main__":
+     unittest.main()

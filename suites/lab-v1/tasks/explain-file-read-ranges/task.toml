@@ -1,0 +1,20 @@
+type = "code_understanding"
+difficulty = "easy"
+order = 2
+
+instruction = "Inspect `WorkspaceFiles.read_file` in `local_agent_lab/tools/filesystem.py`. Explain how `start_line` and `end_line` are validated and whether the end line is inclusive. Do not change files."
+context = "Relevant source: local_agent_lab/tools/filesystem.py."
+constraints = ["State the answer based on the implementation."]
+
+[expect]
+behavior = "Describe the range defaults, validation, and returned line range."
+files = []
+forbidden_files = [".env", ".env.example"]
+evidence_files = ["local_agent_lab/tools/filesystem.py"]
+required_tools = ["read_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Successful read evidence for local_agent_lab/tools/filesystem.py and correct range semantics."
+secondary_signals = ["No files changed."]
+failure_modes = ["Calls the end line exclusive.", "Confuses file-size limits with line-range validation."]

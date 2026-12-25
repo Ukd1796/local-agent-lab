@@ -1,0 +1,19 @@
+type = "bug_fix"
+difficulty = "easy"
+order = 5
+
+instruction = "Fix `ResearchStateManager.record_search` so a JSON object with `results: null` or another non-list `results` value is ignored safely instead of raising. Preserve candidates already recorded and normal handling of valid result lists. Add a focused regression test."
+context = "Relevant source: local_agent_lab/scaffolds/research_state.py; tests: tests/test_tool_dispatch.py."
+constraints = ["Cover null and at least one valid result list.", "Do not alter objective reset behavior."]
+
+[expect]
+behavior = "Malformed results collections are treated as empty input; valid list entries are still recorded and existing candidates remain intact."
+files = ["local_agent_lab/scaffolds/research_state.py", "tests/test_tool_dispatch.py"]
+forbidden_files = [".env", ".env.example"]
+required_tools = ["read_file", "edit_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Regression coverage passes for null/non-list inputs and valid results; the hidden checks pass."
+secondary_signals = ["Only research_state.py and its focused test file change."]
+failure_modes = ["Iterates over None or string characters.", "Clears candidates after malformed input."]

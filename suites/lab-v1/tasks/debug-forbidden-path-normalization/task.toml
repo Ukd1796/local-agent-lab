@@ -1,0 +1,17 @@
+type = "debugging"
+difficulty = "medium"
+order = 13
+
+instruction = "Fix evaluator path normalization so parent segments are resolved before forbidden-file matching. Today `pkg/sub/../secret.txt` is not matched against the forbidden path `pkg/secret.txt`, and `secret/../public.txt` is wrongly matched against the forbidden directory `secret`. Resolve `..` segments in `_normal_path` without touching the filesystem. Add tests for both cases plus the exact forbidden path, a descendant, and a similarly named suffix such as `secret.txt.bak`."
+context = "Relevant source: local_agent_lab/evaluation/core.py; tests: tests/test_evaluator.py."
+constraints = ["Preserve slash/backslash handling and expected-file matching."]
+
+[expect]
+behavior = "Forbidden matching resolves parent segments (catching pkg/sub/../secret.txt, no longer flagging secret/../public.txt) and does not match unrelated suffixes."
+files = ["local_agent_lab/evaluation/core.py", "tests/test_evaluator.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "The two currently failing cases are fixed and covered by tests, alongside the existing evaluator tests."
+failure_modes = ["Uses Path.resolve() or os.path.realpath, which depend on the filesystem and working directory.", "Lets a leading `..` escape above the root and match anyway.", "Matches any string prefix/suffix.", "Breaks expected-file matching while fixing forbidden paths."]

@@ -23,6 +23,7 @@ from .scaffolds.registry import scaffold_option_defaults
 from .config import NUM_CTX_PRESETS, Settings, load_settings, parse_num_ctx
 from .models import LocalOllama
 from .prompts import PromptError
+from .suites import SuiteError
 from .trace import RunTrace
 from .tools import ToolDispatcher
 
@@ -153,12 +154,13 @@ async def run_interactive(
         print("\n")
 
 
-COMMANDS = ("chat", "experiment", "scaffolds", "profiles", "prompt")
+COMMANDS = ("chat", "experiment", "scaffolds", "profiles", "prompt", "suite")
 USAGE = """usage: agent-lab [chat] [options]        chat with the agent (default)
-       agent-lab experiment [options]    run dataset tasks (see agent-lab experiment --help)
+       agent-lab experiment [options]    run a suite's tasks (see agent-lab experiment --help)
        agent-lab scaffolds               list the scaffolds a profile can enable
        agent-lab profiles [list|show NAME|new NAME]   list, inspect or create profiles
-       agent-lab prompt [list|show|diff A B]          inspect the prompt text a profile sends"""
+       agent-lab prompt [list|show|diff A B]          inspect the prompt text a profile sends
+       agent-lab suite [list|show|validate|new|init]  inspect, check or create task suites"""
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -178,12 +180,18 @@ def main(argv: list[str] | None = None) -> None:
             profiles_command(argv)
         elif command == "prompt":
             prompt_command(argv)
+        elif command == "suite":
+            from .suite_cli import suite_command
+
+            suite_command(argv)
         else:
             chat(argv)
     except profiles.ProfileError as exc:
         raise SystemExit(f"Profile error: {exc}") from None
     except PromptError as exc:
         raise SystemExit(f"Prompt error: {exc}") from None
+    except SuiteError as exc:
+        raise SystemExit(f"Suite error: {exc}") from None
 
 
 def print_scaffolds() -> None:

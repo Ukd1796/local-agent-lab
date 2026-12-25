@@ -1,0 +1,60 @@
+diff --git a/local_agent_lab/core/runtime.py b/local_agent_lab/core/runtime.py
+index 57d633d..f593f7d 100644
+--- a/local_agent_lab/core/runtime.py
++++ b/local_agent_lab/core/runtime.py
+@@ -252,6 +252,7 @@ class Runtime:
+                 if on_event:
+                     on_event("tool_end", name)
+ 
++        trace.tool_limit_reached(limit=self.settings.max_tool_iterations, tool_calls=len(called_tools))
+         final_instruction = {
+             "role": "system",
+             "content": (ctx.prompts if ctx is not None else PromptLibrary.default()).text("base.tool_limit"),
+diff --git a/local_agent_lab/trace.py b/local_agent_lab/trace.py
+index 24b72a4..fd6995e 100644
+--- a/local_agent_lab/trace.py
++++ b/local_agent_lab/trace.py
+@@ -19,6 +19,7 @@ class TraceEventKind(StrEnum):
+     TOOL_RESULT = "tool_result"
+     TOOL_EVIDENCE = "tool_evidence"
+     COMPLETION_CHECK = "completion_check"
++    TOOL_LIMIT_REACHED = "tool_limit_reached"
+     RUN_FINISHED = "run_finished"
+ 
+ 
+@@ -187,6 +188,10 @@ class RunTrace:
+         """Record whether Task State change targets were applied (nudged / complete / unresolved)."""
+         return self.emit(TraceEventKind.COMPLETION_CHECK, status=status, missing_files=missing_files, **data)
+ 
++    def tool_limit_reached(self, *, limit: int, tool_calls: int) -> TraceEvent:
++        """Record that the tool-iteration limit ended tool use before the final answer."""
++        return self.emit(TraceEventKind.TOOL_LIMIT_REACHED, limit=limit, tool_calls=tool_calls)
++
+     def model_response(self, *, stage: str, **data: Any) -> TraceEvent:
+         return self.emit(TraceEventKind.MODEL_RESPONSE, stage=stage, **data)
+ 
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..6e72a4f 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,20 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class ToolLimitTraceTests(unittest.IsolatedAsyncioTestCase):
++    async def test_limit_event_only_when_the_limit_is_reached(self):
++        loop = [response(tool_calls=[tool_call("get_current_time", {})]) for _ in range(settings().max_tool_iterations)]
++        limited = Agent(settings(), FakeDispatcher(), FakeOllama(loop + [response("Final.")]))
++        result = await limited.ask("Keep checking the time.")
++        events = [event for event in result.trace.events if event.kind.value == "tool_limit_reached"]
++        self.assertEqual(len(events), 1)
++        self.assertEqual(events[0].data, {"limit": settings().max_tool_iterations, "tool_calls": len(loop)})
++        self.assertEqual(result.answer, "Final.")
++
++        early = Agent(settings(), FakeDispatcher(), FakeOllama([response("Done.")]))
++        result = await early.ask("Say done.")
++        self.assertFalse([event for event in result.trace.events if event.kind.value == "tool_limit_reached"])
++
++
+ if __name__ == "__main__":
+     unittest.main()

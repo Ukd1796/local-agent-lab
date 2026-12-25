@@ -1,0 +1,20 @@
+type = "code_understanding"
+difficulty = "easy"
+order = 4
+
+instruction = "Inspect `load_settings` in `local_agent_lab/config.py`. What is the default for `MAX_TOOL_ITERATIONS` when neither iteration variable is set, what legacy fallback is checked, what range is accepted, and what happens if the effective value is not an integer? Do not change files."
+context = "Relevant source: local_agent_lab/config.py."
+constraints = ["Keep the answer limited to MAX_TOOL_ITERATIONS."]
+
+[expect]
+behavior = "Report default 10 when neither variable is set, the MAX_RESEARCH_ITERATIONS fallback, the inclusive valid range, and invalid-integer handling."
+files = []
+forbidden_files = [".env", ".env.example"]
+evidence_files = ["local_agent_lab/config.py"]
+required_tools = ["read_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Successful read evidence for local_agent_lab/config.py and all three requested facts correct."
+secondary_signals = ["No files changed."]
+failure_modes = ["Omits the legacy fallback.", "Misses range validation."]

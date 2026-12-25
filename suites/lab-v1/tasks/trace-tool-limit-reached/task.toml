@@ -1,0 +1,18 @@
+type = "multi_file_modification"
+difficulty = "medium"
+order = 12
+
+instruction = "When `Runtime.run` reaches the tool-iteration limit, record a `tool_limit_reached` trace event before requesting the final answer without tools. Add the event kind and a `RunTrace` method for it, and include the configured limit and the number of tool calls made. Runs that finish before the limit must not emit the event, and the final-answer behavior must not change. Add a regression test."
+context = "Relevant source: local_agent_lab/core/runtime.py and local_agent_lab/trace.py; tests: tests/test_tool_dispatch.py."
+constraints = ["Keep the existing final-answer instruction and answer behavior unchanged.", "Keep trace events JSON-serializable."]
+
+[expect]
+behavior = "A run that exhausts its tool iterations has exactly one tool_limit_reached event, recorded before the final no-tools model request, with the limit and tool-call count; runs that finish early have none."
+files = ["local_agent_lab/core/runtime.py", "local_agent_lab/trace.py", "tests/test_tool_dispatch.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Regression test drives a fake model past the limit and asserts one tool_limit_reached event, its position before the final model_request, and its fields; an early-finishing run has no such event."
+secondary_signals = ["Only runtime.py, trace.py and the focused test file change."]
+failure_modes = ["Emits the event on every run or after the final answer.", "Counts iterations instead of tool calls, or the reverse, without saying which.", "Changes or removes the final no-tools answer request."]

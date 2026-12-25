@@ -1,0 +1,45 @@
+diff --git a/local_agent_lab/tools/dispatcher.py b/local_agent_lab/tools/dispatcher.py
+index 1487449..c818966 100644
+--- a/local_agent_lab/tools/dispatcher.py
++++ b/local_agent_lab/tools/dispatcher.py
+@@ -33,7 +33,9 @@ CALCULATOR_OPERATORS = {
+     ast.Pow: operator.pow,
+ }
+ 
+-def _normalized_results(raw_results: list[Any], limit: int) -> list[dict[str, str | None]]:
++def _normalized_results(raw_results: Any, limit: int) -> list[dict[str, str | None]]:
++    if not isinstance(raw_results, list):
++        return []  # A null or malformed results collection has no usable entries.
+     normalized = []
+     seen: set[str] = set()
+     for item in raw_results:
+diff --git a/tests/test_tool_dispatch.py b/tests/test_tool_dispatch.py
+index e24422c..9eb59ca 100644
+--- a/tests/test_tool_dispatch.py
++++ b/tests/test_tool_dispatch.py
+@@ -658,5 +658,25 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(json.loads(result), {"lookup": "sample"})
+ 
+ 
++class SearchMalformedResultsTests(unittest.TestCase):
++    def test_null_results_return_an_empty_list_with_a_warning(self):
++        from unittest.mock import patch
++        from local_agent_lab.tools.dispatcher import _search
++
++        with patch("local_agent_lab.tools.dispatcher.search_tavily", return_value={"results": None}):
++            result = _search("query", 5, None, None)
++        self.assertEqual(result["results"], [])
++        self.assertTrue(result["warnings"])
++
++    def test_valid_results_are_still_normalized(self):
++        from unittest.mock import patch
++        from local_agent_lab.tools.dispatcher import _search
++
++        payload = {"results": [{"title": "A", "url": "https://example.test/a", "content": "text"}, {"url": ""}]}
++        with patch("local_agent_lab.tools.dispatcher.search_tavily", return_value=payload):
++            result = _search("query", 5, None, None)
++        self.assertEqual([item["url"] for item in result["results"]], ["https://example.test/a"])
++
++
+ if __name__ == "__main__":
+     unittest.main()

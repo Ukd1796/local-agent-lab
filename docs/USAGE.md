@@ -96,18 +96,19 @@ Add `OPENAI_API_KEY` to `.env` and pass `--judge openai` to assess each task tra
 `--judge none` skips semantic assessment. `OPENAI_JUDGE_MODEL` selects the OpenAI model.
 
 ```bash
-.venv/bin/python -m local_agent_lab.experiments.runner --tasks 5 --judge openai
+.venv/bin/agent-lab experiment --tasks smoke --judge openai
 ```
 
-To run only one dataset task from a clean snapshot, select its `task_id`. For example, task 5:
+To run only one task, select its ID. For example:
 
 ```bash
-.venv/bin/python -m local_agent_lab.experiments.runner \
+.venv/bin/agent-lab experiment \
   --task-id research-state-malformed-results --models qwen3:8b --no-think --judge openai
 ```
 
-Experiment workspaces start from the repository's current committed `HEAD`, captured once at launch.
-The selected base commit is printed and recorded in the reports; uncommitted changes are not included.
+Tasks come from a suite (default `lab-v1`; see [SUITES.md](SUITES.md)). Each task starts from a fresh copy
+of the suite's repository at its pinned commit, which is printed and recorded in the reports. The agent
+code that runs is the live working tree.
 
 The standalone trace evaluator also accepts `--judge openai`. Both commands report judge errors as
 not evaluated in the evaluator result rather than treating them as a successful judgment.

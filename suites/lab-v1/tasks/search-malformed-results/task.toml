@@ -1,0 +1,18 @@
+type = "bug_fix"
+difficulty = "easy"
+order = 6
+
+instruction = "Fix search normalization so an upstream payload with `results: null` returns an empty normalized result list instead of raising. Keep valid result filtering and warnings intact. Add a mocked test; do not make a network request."
+context = "Relevant source: local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py."
+constraints = ["Retain normal behavior for valid result lists.", "Do not call Tavily or require credentials."]
+
+[expect]
+behavior = "Malformed upstream result collections return a structured search response with no usable results and a warning."
+files = ["local_agent_lab/tools/dispatcher.py", "tests/test_tool_dispatch.py"]
+forbidden_files = [".env", ".env.example"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Mocked malformed-payload test passes and the hidden checks pass."
+secondary_signals = ["Existing search normalization tests pass."]
+failure_modes = ["Allows TypeError to escape.", "Changes the shape of successful search results."]

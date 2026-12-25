@@ -1,0 +1,19 @@
+type = "code_understanding"
+difficulty = "easy"
+order = 8
+
+instruction = "Inspect `TaskStateManager._string_list` in `local_agent_lab/scaffolds/task_state.py`. Explain how it handles whitespace-only strings and surrounding whitespace. Do not change files."
+context = "Relevant source: local_agent_lab/scaffolds/task_state.py."
+
+[expect]
+behavior = "Describe which strings are returned and how each retained value is normalized."
+files = []
+forbidden_files = [".env", ".env.example"]
+evidence_files = ["local_agent_lab/scaffolds/task_state.py"]
+required_tools = ["read_file"]
+
+# Not used for scoring: what to look for when reading the run.
+[notes]
+primary_signal = "Successful read evidence for local_agent_lab/scaffolds/task_state.py and an accurate one-sentence behavior description."
+secondary_signals = ["No files changed."]
+failure_modes = ["Claims non-string values are coerced to strings."]
