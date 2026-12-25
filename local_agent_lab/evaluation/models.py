@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Protocol
 
-from qwen_agent.task_spec import TaskSpec
+from local_agent_lab.task_spec import TaskSpec
 
 
 @dataclass(frozen=True)

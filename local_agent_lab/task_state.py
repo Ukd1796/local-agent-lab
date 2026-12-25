@@ -13,7 +13,7 @@ from .models import ModelClient, ModelError
 from .trace import RunTrace
 
 
-logger = logging.getLogger("local-qwen-agent")
+logger = logging.getLogger("local-agent-lab")
 
 CONFIDENCE_THRESHOLD = 0.7
 TASK_STATE_ERROR_MESSAGE = "I couldn't update the conversation state because an error occurred. Please try again."

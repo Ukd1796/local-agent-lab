@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from .models import JudgeAssessment, JudgeRequest
 
 
-AGENT_DIR = Path(__file__).resolve().parents[1]
+AGENT_DIR = Path(__file__).resolve().parents[2]
 
 
 class OpenAIJudge:

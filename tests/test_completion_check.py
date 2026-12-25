@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from qwen_agent.agent import MAX_COMPLETION_NUDGES, Agent, _collectable_tests, _is_test_file
+from local_agent_lab.core.agent import MAX_COMPLETION_NUDGES, Agent, _collectable_tests, _is_test_file
 from tests.test_tool_dispatch import FakeOllama, WorkspaceFakeDispatcher, response, settings, tool_call
 
 
@@ -98,7 +98,7 @@ class CollectableTestsTests(unittest.TestCase):
         self.assertTrue(_is_test_file("tests/test_tool_dispatch.py"))
         self.assertTrue(_is_test_file("pkg/foo_test.py"))
         self.assertTrue(_is_test_file("tests/helpers.py"))
-        self.assertFalse(_is_test_file("qwen_agent/research_state.py"))
+        self.assertFalse(_is_test_file("local_agent_lab/research_state.py"))
         self.assertFalse(_is_test_file("tests/README.md"))
 
 
@@ -155,10 +155,10 @@ class CompletionCheckTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_patch_in_text_is_sent_back_until_targets_are_edited(self):
         # Task 5's failure mode: the model answers with a patch instead of calling edit_file.
-        targets = ["qwen_agent/research_state.py", TEST_FILE]
+        targets = ["local_agent_lab/research_state.py", TEST_FILE]
         model = FakeOllama([
             response(PATCH_IN_TEXT),
-            response(tool_calls=[tool_call("edit_file", {"path": "qwen_agent/research_state.py"})]),
+            response(tool_calls=[tool_call("edit_file", {"path": "local_agent_lab/research_state.py"})]),
             response(tool_calls=[tool_call("edit_file", {"path": "./" + TEST_FILE, "content": TESTS_AFTER})]),
             response("Applied the fix and added a regression test."),
         ], task_updates=[task_update(targets)])
@@ -178,7 +178,7 @@ class CompletionCheckTests(unittest.IsolatedAsyncioTestCase):
         sent = model.calls[-1]["messages"]
         draft_index = sent.index({"role": "assistant", "content": PATCH_IN_TEXT})
         self.assertEqual(sent[draft_index + 1]["role"], "system")
-        self.assertIn("qwen_agent/research_state.py", sent[draft_index + 1]["content"])
+        self.assertIn("local_agent_lab/research_state.py", sent[draft_index + 1]["content"])
         self.assertEqual(sent[draft_index + 2]["tool_calls"][0]["function"]["name"], "edit_file")
         # The draft and nudge are not kept in conversation history.
         history = [message for turn in agent.history for message in turn]
@@ -189,7 +189,7 @@ class CompletionCheckTests(unittest.IsolatedAsyncioTestCase):
     async def test_nudges_are_bounded_and_unresolved_is_traced(self):
         model = FakeOllama(
             [response(PATCH_IN_TEXT)] * (MAX_COMPLETION_NUDGES + 1),
-            task_updates=[task_update(["qwen_agent/research_state.py"])],
+            task_updates=[task_update(["local_agent_lab/research_state.py"])],
         )
 
         result = await Agent(settings(), EditingDispatcher(), model).ask("Fix record_search.")
@@ -200,7 +200,7 @@ class CompletionCheckTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(statuses, ["nudged"] * MAX_COMPLETION_NUDGES + ["unresolved"])
 
     async def test_failed_edit_does_not_count_as_applied(self):
-        path = "qwen_agent/research_state.py"
+        path = "local_agent_lab/research_state.py"
         model = FakeOllama([
             response(tool_calls=[tool_call("edit_file", {"path": path})]),
             response("Done."),

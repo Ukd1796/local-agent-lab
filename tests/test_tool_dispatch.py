@@ -7,14 +7,14 @@ import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 
-from qwen_agent.agent import Agent
-from qwen_agent.config import AGENT_DIR, Settings
-from qwen_agent.models import LocalOllama, ModelClient
-from qwen_agent.runtime import Runtime
-from qwen_agent.research_state import ResearchStateManager
-from qwen_agent.task_state import TASK_STATE_SCHEMA
-from qwen_agent.tools import ToolDefinition, ToolDispatcher, ToolInterface
-from qwen_agent.trace import RunTrace
+from local_agent_lab.core.agent import Agent
+from local_agent_lab.config import AGENT_DIR, Settings
+from local_agent_lab.models import LocalOllama, ModelClient
+from local_agent_lab.core.runtime import Runtime
+from local_agent_lab.research_state import ResearchStateManager
+from local_agent_lab.task_state import TASK_STATE_SCHEMA
+from local_agent_lab.tools import ToolDefinition, ToolDispatcher, ToolInterface
+from local_agent_lab.trace import RunTrace
 
 
 def response(content: str = "", tool_calls=(), thinking: str = "") -> SimpleNamespace:
@@ -175,7 +175,7 @@ class WorkspaceFakeDispatcher(FakeDispatcher):
         self.calls.append((name, arguments))
         if name == "search_files":
             return json.dumps({"query": arguments.get("query", ""), "matches": [{
-                "path": "qwen_agent/agent.py", "line": 90, "text": "self.history.append(messages)",
+                "path": "local_agent_lab/core/agent.py", "line": 90, "text": "self.history.append(messages)",
             }], "truncated": False})
         if name == "read_file":
             return json.dumps({
@@ -255,7 +255,7 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
         grounded_answer = "The agent stores turns in self.history, appends each turn, and removes the oldest when needed."
         ollama = FakeOllama([
             response(tool_calls=[tool_call("read_file", {
-                "path": "qwen_agent/agent.py", "start_line": 75, "end_line": 98,
+                "path": "local_agent_lab/core/agent.py", "start_line": 75, "end_line": 98,
             })], thinking="I should inspect the source before answering."),
             response(grounded_answer),
         ])
@@ -268,13 +268,13 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
             on_event=lambda event, text: events.append((event, text)),
         )
 
-        expected_answer = grounded_answer + "\n\nInspected source: qwen_agent/agent.py:L75-L98"
+        expected_answer = grounded_answer + "\n\nInspected source: local_agent_lab/core/agent.py:L75-L98"
         self.assertEqual(result.answer, expected_answer)
         self.assertEqual([name for name, _ in dispatcher.calls], ["read_file"])
         evidence_record = next(
             item for item in result.trace.tool_evidence if item.tool == "read_file"
         )
-        self.assertEqual(evidence_record.source, "qwen_agent/agent.py")
+        self.assertEqual(evidence_record.source, "local_agent_lab/core/agent.py")
         self.assertTrue(evidence_record.success)
         self.assertEqual(evidence_record.evidence_id, "E1")
         self.assertEqual(evidence_record.content, "self.history = []\nself.history.append(messages)\nself.history.pop(0)")
@@ -283,14 +283,14 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_read_file_returns_requested_inclusive_line_range(self):
         dispatcher = ToolDispatcher(settings(), workspace_access=True)
-        source_lines = (AGENT_DIR / "qwen_agent/agent.py").read_text().splitlines()
+        source_lines = (AGENT_DIR / "local_agent_lab/core/agent.py").read_text().splitlines()
         history_line = next(
             line_number for line_number, line in enumerate(source_lines, 1)
             if "self.history: list[list[dict[str, Any]]]" in line
         )
 
         result = json.loads(await dispatcher.dispatch("read_file", {
-            "path": "qwen_agent/agent.py",
+            "path": "local_agent_lab/core/agent.py",
             "start_line": history_line,
             "end_line": history_line,
         }))
@@ -317,13 +317,13 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_find_function_or_method_supports_exact_regex_and_close_name(self):
         dispatcher = ToolDispatcher(settings(), workspace_access=True)
         exact = json.loads(await dispatcher.dispatch("find_function_or_method", {
-            "path": "qwen_agent/agent.py", "name": "_finish_turn",
+            "path": "local_agent_lab/core/agent.py", "name": "_finish_turn",
         }))
         regex = json.loads(await dispatcher.dispatch("find_function_or_method", {
-            "path": "qwen_agent/agent.py", "name": "^(_finish_turn|_requires_workspace_evidence)$",
+            "path": "local_agent_lab/core/agent.py", "name": "^(_finish_turn|_requires_workspace_evidence)$",
         }))
         close = json.loads(await dispatcher.dispatch("find_function_or_method", {
-            "path": "qwen_agent/agent.py", "name": "_finish_turm",
+            "path": "local_agent_lab/core/agent.py", "name": "_finish_turm",
         }))
 
         self.assertEqual(exact["matches"][0]["match_type"], "exact")
@@ -345,7 +345,7 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_workspace_answer_accepts_uncited_answer_after_source_read(self):
         ollama = FakeOllama([
             response(tool_calls=[tool_call("read_file", {
-                "path": "qwen_agent/agent.py", "start_line": 75, "end_line": 98,
+                "path": "local_agent_lab/core/agent.py", "start_line": 75, "end_line": 98,
             })]),
             response("The code uses self.history and trims older turns when the configured bounds are exceeded."),
         ])
@@ -355,12 +355,12 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(ollama.calls), 2)
         self.assertIn("The code uses self.history", result.answer)
-        self.assertTrue(result.answer.endswith("Inspected source: qwen_agent/agent.py:L75-L98"))
+        self.assertTrue(result.answer.endswith("Inspected source: local_agent_lab/core/agent.py:L75-L98"))
 
     async def test_workspace_source_is_kept_in_trace_without_claim_evaluator(self):
         ollama = FakeOllama([
             response(tool_calls=[tool_call("read_file", {
-                "path": "qwen_agent/agent.py", "start_line": 75, "end_line": 98,
+                "path": "local_agent_lab/core/agent.py", "start_line": 75, "end_line": 98,
             })]),
             response("Draft: the code never trims history."),
         ])

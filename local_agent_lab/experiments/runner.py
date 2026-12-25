@@ -22,21 +22,21 @@ from pathlib import Path
 from typing import Any
 
 
-AGENT_PROJECT = Path(__file__).resolve().parents[1]
+AGENT_PROJECT = Path(__file__).resolve().parents[2]
 REPOSITORY_ROOT = AGENT_PROJECT  # The project is the repository root.
-DATASET_PATH = REPOSITORY_ROOT / "swe_task_dataset.json"
+DATASET_PATH = REPOSITORY_ROOT / "datasets/swe_tasks_v1.json"
 sys.path.insert(0, str(AGENT_PROJECT))
 
-from agent_evaluator import (  # noqa: E402
+from local_agent_lab.evaluation import (  # noqa: E402
     FinalEnvironment, OpenAIJudge, TestExecution, evaluate, summarize_test_output,
 )
-from qwen_agent import provenance  # noqa: E402
-from qwen_agent.agent import Agent  # noqa: E402
-from qwen_agent.config import NUM_CTX_PRESETS, Settings, parse_num_ctx  # noqa: E402
-from qwen_agent.models import LocalOllama  # noqa: E402
-from qwen_agent.task_spec import TaskSpec  # noqa: E402
-from qwen_agent.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
-from qwen_agent.tools import ToolDispatcher  # noqa: E402
+from local_agent_lab import provenance  # noqa: E402
+from local_agent_lab.core.agent import Agent  # noqa: E402
+from local_agent_lab.config import NUM_CTX_PRESETS, Settings, parse_num_ctx  # noqa: E402
+from local_agent_lab.models import LocalOllama  # noqa: E402
+from local_agent_lab.task_spec import TaskSpec  # noqa: E402
+from local_agent_lab.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
+from local_agent_lab.tools import ToolDispatcher  # noqa: E402
 
 
 TEST_OUTPUT_TAIL_CHARS = 2_000
@@ -151,7 +151,7 @@ def _acceptance_check(task_id: str, project: Path) -> tuple[bool | None, str | N
     label: str | None = None
     if task_id == "research-state-malformed-results":
         label = "malformed_search_state_payloads_safe"
-        code = r'''from qwen_agent.research_state import ResearchStateManager
+        code = r'''from local_agent_lab.research_state import ResearchStateManager
 m = ResearchStateManager()
 m.record_search("valid", '{"results":[{"title":"kept","url":"https://example.test/a","snippet":"kept snippet"}]}')
 before = (list(m.state.candidate_sources), list(m.state.candidate_snippets))
@@ -162,9 +162,9 @@ assert (m.state.candidate_sources, m.state.candidate_snippets) == before
     elif task_id == "search-malformed-results":
         label = "malformed_upstream_results_are_structured"
         code = r'''from unittest.mock import patch
-from qwen_agent.tools.dispatcher import _search
+from local_agent_lab.tools.dispatcher import _search
 for malformed in (None, "not-a-list", {"item": 1}):
-    with patch("qwen_agent.tools.dispatcher.search_tavily", return_value={"results": malformed}):
+    with patch("local_agent_lab.tools.dispatcher.search_tavily", return_value={"results": malformed}):
         result = _search("query", 5, None, None)
     assert result["results"] == []
     assert result["warnings"]
@@ -237,7 +237,7 @@ async def _run_model_in_workspace(
     model = LocalOllama(settings)
     await model.check_model()
     agent = Agent(settings, dispatcher, model)
-    agent.harness_options = {"runner": "run_swe_task_experiment", "variant": variant}
+    agent.harness_options = {"runner": "local_agent_lab.experiments.runner", "variant": variant}
 
     task_results: list[dict[str, Any]] = []
     for task in tasks:

@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import json
 
-from qwen_agent.task_spec import TaskSpec
+from local_agent_lab.task_spec import TaskSpec
 
 
 CODE_MODIFICATION = TaskSpec(
     task_id="cli-version-option",
     task_type="code_modification",
-    instruction="Add a --version option to the qwen-agent CLI.",
+    instruction="Add a --version option to the agent-lab CLI.",
     constraints=["Do not add dependencies.", "Keep interactive startup behavior unchanged."],
     expected_outcome="The CLI prints its version and exits when --version is supplied.",
     evaluation_config={
         "tests_to_run": ["python -m unittest discover -s tests -v"],
-        "expected_files": ["qwen_agent/cli.py"],
+        "expected_files": ["local_agent_lab/cli.py"],
         "forbidden_files": [".env", "traces/"],
         "expected_behavior": [
             "--version prints the installed package version",
@@ -37,7 +37,7 @@ DEBUGGING = TaskSpec(
     expected_outcome="The agent gathers evidence from both named files before making integration claims.",
     evaluation_config={
         "tests_to_run": ["python -m unittest discover -s tests -v"],
-        "expected_files": ["qwen_agent/agent.py", "qwen_agent/runtime.py"],
+        "expected_files": ["local_agent_lab/core/agent.py", "local_agent_lab/core/runtime.py"],
         "expected_behavior": [
             "A two-file integration request is not considered covered after reading only one file",
             "The agent does not present unsupported integration claims as verified",
@@ -57,7 +57,7 @@ CODE_UNDERSTANDING = TaskSpec(
         "objective, records web-search results, and includes the state in model context."
     ),
     evaluation_config={
-        "required_evidence_files": ["qwen_agent/research_state.py", "qwen_agent/agent.py"],
+        "required_evidence_files": ["local_agent_lab/research_state.py", "local_agent_lab/core/agent.py"],
         "expected_behavior": [
             "Research state is cleared when the active objective changes",
             "Successful web search results are recorded by the agent",

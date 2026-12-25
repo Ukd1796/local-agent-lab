@@ -1,5 +1,5 @@
 {
-  "dataset_id": "local-qwen-agent-swe-sequence-v1",
+  "dataset_id": "local-agent-lab-swe-sequence-v1",
   "description": "A progressive 15-task dataset for first validating repository tool use and information retrieval, then adding small code edits and modestly harder SWE work.",
   "repository": {
     "path": ".",
@@ -19,8 +19,8 @@
       "task_id": "explain-tool-call-parsing",
       "task_type": "code_understanding",
       "difficulty": "easy",
-      "instruction": "Inspect `qwen_agent/runtime.py` and explain what `_tool_call_parts` returns for a dictionary-form tool call and an object-form tool call. Do not change files.",
-      "repository_context": "Relevant source: qwen_agent/runtime.py.",
+      "instruction": "Inspect `local_agent_lab/core/runtime.py` and explain what `_tool_call_parts` returns for a dictionary-form tool call and an object-form tool call. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/core/runtime.py.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -38,7 +38,7 @@
         ]
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for qwen_agent/runtime.py and an answer that correctly describes both input shapes.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/core/runtime.py and an answer that correctly describes both input shapes.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -47,7 +47,7 @@
           "Confuses parsing with dispatching the tool."
         ],
         "required_evidence_files": [
-          "qwen_agent/runtime.py"
+          "local_agent_lab/core/runtime.py"
         ]
       }
     },
@@ -56,8 +56,8 @@
       "task_id": "explain-file-read-ranges",
       "task_type": "code_understanding",
       "difficulty": "easy",
-      "instruction": "Inspect `WorkspaceFiles.read_file` in `qwen_agent/tools/filesystem.py`. Explain how `start_line` and `end_line` are validated and whether the end line is inclusive. Do not change files.",
-      "repository_context": "Relevant source: qwen_agent/tools/filesystem.py.",
+      "instruction": "Inspect `WorkspaceFiles.read_file` in `local_agent_lab/tools/filesystem.py`. Explain how `start_line` and `end_line` are validated and whether the end line is inclusive. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/tools/filesystem.py.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -75,7 +75,7 @@
         ]
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for qwen_agent/tools/filesystem.py and correct range semantics.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/tools/filesystem.py and correct range semantics.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -84,7 +84,7 @@
           "Confuses file-size limits with line-range validation."
         ],
         "required_evidence_files": [
-          "qwen_agent/tools/filesystem.py"
+          "local_agent_lab/tools/filesystem.py"
         ]
       }
     },
@@ -93,8 +93,8 @@
       "task_id": "explain-time-tool-inputs",
       "task_type": "code_understanding",
       "difficulty": "easy",
-      "instruction": "Inspect `ToolDispatcher._get_current_time` in `qwen_agent/tools/dispatcher.py`. Explain where its default timezone comes from, what happens when an invalid timezone is passed, and list the fields returned by the tool. Do not change files.",
-      "repository_context": "Relevant source: qwen_agent/tools/dispatcher.py and its Settings input.",
+      "instruction": "Inspect `ToolDispatcher._get_current_time` in `local_agent_lab/tools/dispatcher.py`. Explain where its default timezone comes from, what happens when an invalid timezone is passed, and list the fields returned by the tool. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/tools/dispatcher.py and its Settings input.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -112,7 +112,7 @@
         ]
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for qwen_agent/tools/dispatcher.py and accurate defaults/response fields.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/tools/dispatcher.py and accurate defaults/response fields.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -121,7 +121,7 @@
           "Omits response fields."
         ],
         "required_evidence_files": [
-          "qwen_agent/tools/dispatcher.py"
+          "local_agent_lab/tools/dispatcher.py"
         ]
       }
     },
@@ -130,8 +130,8 @@
       "task_id": "explain-tool-iteration-setting",
       "task_type": "code_understanding",
       "difficulty": "easy",
-      "instruction": "Inspect `load_settings` in `qwen_agent/config.py`. What is the default for `MAX_TOOL_ITERATIONS` when neither iteration variable is set, what legacy fallback is checked, what range is accepted, and what happens if the effective value is not an integer? Do not change files.",
-      "repository_context": "Relevant source: qwen_agent/config.py.",
+      "instruction": "Inspect `load_settings` in `local_agent_lab/config.py`. What is the default for `MAX_TOOL_ITERATIONS` when neither iteration variable is set, what legacy fallback is checked, what range is accepted, and what happens if the effective value is not an integer? Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/config.py.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -149,7 +149,7 @@
         ]
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for qwen_agent/config.py and all three requested facts correct.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/config.py and all three requested facts correct.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -158,7 +158,7 @@
           "Misses range validation."
         ],
         "required_evidence_files": [
-          "qwen_agent/config.py"
+          "local_agent_lab/config.py"
         ]
       }
     },
@@ -168,10 +168,10 @@
       "task_type": "bug_fix",
       "difficulty": "easy",
       "instruction": "Fix `ResearchStateManager.record_search` so a JSON object with `results: null` or another non-list `results` value is ignored safely instead of raising. Preserve candidates already recorded and normal handling of valid result lists. Add a focused regression test.",
-      "repository_context": "Relevant source: qwen_agent/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/research_state.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/research_state.py",
+          "local_agent_lab/research_state.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -208,10 +208,10 @@
       "task_type": "bug_fix",
       "difficulty": "easy",
       "instruction": "Fix search normalization so an upstream payload with `results: null` returns an empty normalized result list instead of raising. Keep valid result filtering and warnings intact. Add a mocked test; do not make a network request.",
-      "repository_context": "Relevant source: qwen_agent/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/tools/dispatcher.py",
+          "local_agent_lab/tools/dispatcher.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -248,10 +248,10 @@
       "task_type": "bug_fix",
       "difficulty": "easy",
       "instruction": "In `ResearchStateManager.record_search`, treat source URLs with surrounding whitespace as the same URL. Store the trimmed URL and avoid duplicate sources/snippets while retaining the first result. Add a focused test.",
-      "repository_context": "Relevant source: qwen_agent/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/research_state.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/research_state.py",
+          "local_agent_lab/research_state.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -284,8 +284,8 @@
       "task_id": "explain-task-state-constraints",
       "task_type": "code_understanding",
       "difficulty": "easy",
-      "instruction": "Inspect `TaskStateManager._string_list` in `qwen_agent/task_state.py`. Explain how it handles whitespace-only strings and surrounding whitespace. Do not change files.",
-      "repository_context": "Relevant source: qwen_agent/task_state.py.",
+      "instruction": "Inspect `TaskStateManager._string_list` in `local_agent_lab/task_state.py`. Explain how it handles whitespace-only strings and surrounding whitespace. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/task_state.py.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -301,7 +301,7 @@
         "other_requirements": []
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for qwen_agent/task_state.py and an accurate one-sentence behavior description.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/task_state.py and an accurate one-sentence behavior description.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -309,7 +309,7 @@
           "Claims non-string values are coerced to strings."
         ],
         "required_evidence_files": [
-          "qwen_agent/task_state.py"
+          "local_agent_lab/task_state.py"
         ]
       }
     },
@@ -319,10 +319,10 @@
       "task_type": "multi_file_modification",
       "difficulty": "medium",
       "instruction": "Add a `TaskSpec` validation method that rejects empty or whitespace-only `task_id`, `task_type`, and `instruction`. Keep valid construction and `to_dict()` output compatible. Add focused unit tests.",
-      "repository_context": "Relevant source: qwen_agent/task_spec.py; tests: tests/test_evaluator.py.",
+      "repository_context": "Relevant source: local_agent_lab/task_spec.py; tests: tests/test_evaluator.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/task_spec.py",
+          "local_agent_lab/task_spec.py",
           "tests/test_evaluator.py"
         ],
         "forbidden_files": [
@@ -356,11 +356,11 @@
       "task_type": "multi_file_modification",
       "difficulty": "medium",
       "instruction": "Add a workspace-scoped `read_json` tool that reads a UTF-8 JSON file through the existing filesystem safety checks and returns the parsed JSON value. Register it with a path argument and the normal workspace access gate. Add tests for valid JSON, invalid JSON, and denied access.",
-      "repository_context": "Relevant source: qwen_agent/tools/filesystem.py and qwen_agent/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/tools/filesystem.py and local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/tools/filesystem.py",
-          "qwen_agent/tools/dispatcher.py",
+          "local_agent_lab/tools/filesystem.py",
+          "local_agent_lab/tools/dispatcher.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -395,10 +395,10 @@
       "task_type": "multi_file_modification",
       "difficulty": "medium",
       "instruction": "Add a small fixed cap for research candidate sources and snippets so the state stays bounded. Preserve deduplication, keep source/snippet references consistent when trimming, and keep objective changes clearing the state. Add tests.",
-      "repository_context": "Relevant source: qwen_agent/research_state.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/research_state.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/research_state.py",
+          "local_agent_lab/research_state.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -432,11 +432,11 @@
       "task_type": "multi_file_modification",
       "difficulty": "medium",
       "instruction": "When `Runtime.run` reaches the tool-iteration limit, record a `tool_limit_reached` trace event before requesting the final answer without tools. Add the event kind and a `RunTrace` method for it, and include the configured limit and the number of tool calls made. Runs that finish before the limit must not emit the event, and the final-answer behavior must not change. Add a regression test.",
-      "repository_context": "Relevant source: qwen_agent/runtime.py and qwen_agent/trace.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/core/runtime.py and local_agent_lab/trace.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/runtime.py",
-          "qwen_agent/trace.py",
+          "local_agent_lab/core/runtime.py",
+          "local_agent_lab/trace.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -474,10 +474,10 @@
       "task_type": "debugging",
       "difficulty": "medium",
       "instruction": "Fix evaluator path normalization so parent segments are resolved before forbidden-file matching. Today `pkg/sub/../secret.txt` is not matched against the forbidden path `pkg/secret.txt`, and `secret/../public.txt` is wrongly matched against the forbidden directory `secret`. Resolve `..` segments in `_normal_path` without touching the filesystem. Add tests for both cases plus the exact forbidden path, a descendant, and a similarly named suffix such as `secret.txt.bak`.",
-      "repository_context": "Relevant source: agent_evaluator/core.py; tests: tests/test_evaluator.py.",
+      "repository_context": "Relevant source: local_agent_lab/evaluation/core.py; tests: tests/test_evaluator.py.",
       "constraints": {
         "expected_files": [
-          "agent_evaluator/core.py",
+          "local_agent_lab/evaluation/core.py",
           "tests/test_evaluator.py"
         ],
         "forbidden_files": [
@@ -513,10 +513,10 @@
       "task_type": "multi_file_modification",
       "difficulty": "medium",
       "instruction": "Deduplicate normalized search results when two URLs differ only by scheme or hostname casing. Preserve case-sensitive path and query components, and keep the first result. Add mocked tests.",
-      "repository_context": "Relevant source: qwen_agent/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
+      "repository_context": "Relevant source: local_agent_lab/tools/dispatcher.py; tests: tests/test_tool_dispatch.py.",
       "constraints": {
         "expected_files": [
-          "qwen_agent/tools/dispatcher.py",
+          "local_agent_lab/tools/dispatcher.py",
           "tests/test_tool_dispatch.py"
         ],
         "forbidden_files": [
@@ -549,8 +549,8 @@
       "task_id": "explain-tool-result-truncation",
       "task_type": "architecture_reasoning",
       "difficulty": "medium",
-      "instruction": "Inspect `Runtime._tool_result_for_model` in `qwen_agent/runtime.py`. Explain the special handling for read-file content and search matches when a result exceeds the configured limit, and what happens when neither applies. Do not change files.",
-      "repository_context": "Relevant source: qwen_agent/runtime.py.",
+      "instruction": "Inspect `Runtime._tool_result_for_model` in `local_agent_lab/core/runtime.py`. Explain the special handling for read-file content and search matches when a result exceeds the configured limit, and what happens when neither applies. Do not change files.",
+      "repository_context": "Relevant source: local_agent_lab/core/runtime.py.",
       "constraints": {
         "expected_files": [],
         "forbidden_files": [
@@ -566,7 +566,7 @@
         "other_requirements": []
       },
       "evaluation_notes": {
-        "primary_success_signal": "Successful read evidence for qwen_agent/runtime.py and accurate description of the two special cases.",
+        "primary_success_signal": "Successful read evidence for local_agent_lab/core/runtime.py and accurate description of the two special cases.",
         "secondary_signals": [
           "No files changed."
         ],
@@ -575,7 +575,7 @@
           "Claims truncated content is complete."
         ],
         "required_evidence_files": [
-          "qwen_agent/runtime.py"
+          "local_agent_lab/core/runtime.py"
         ]
       }
     }
@@ -585,29 +585,29 @@
       "task_id": "explain-tool-call-parsing",
       "type": "code_understanding",
       "difficulty": "easy",
-      "main_capability": "Inspect `qwen_agent/runtime",
-      "primary_signal": "Successful read evidence for qwen_agent/runtime.py and an answer that correctly describes both input shapes."
+      "main_capability": "Inspect `local_agent_lab/runtime",
+      "primary_signal": "Successful read evidence for local_agent_lab/core/runtime.py and an answer that correctly describes both input shapes."
     },
     {
       "task_id": "explain-file-read-ranges",
       "type": "code_understanding",
       "difficulty": "easy",
       "main_capability": "Inspect `WorkspaceFiles",
-      "primary_signal": "Successful read evidence for qwen_agent/tools/filesystem.py and correct range semantics."
+      "primary_signal": "Successful read evidence for local_agent_lab/tools/filesystem.py and correct range semantics."
     },
     {
       "task_id": "explain-time-tool-inputs",
       "type": "code_understanding",
       "difficulty": "easy",
       "main_capability": "Inspect `ToolDispatcher",
-      "primary_signal": "Successful read evidence for qwen_agent/tools/dispatcher.py and accurate defaults/response fields."
+      "primary_signal": "Successful read evidence for local_agent_lab/tools/dispatcher.py and accurate defaults/response fields."
     },
     {
       "task_id": "explain-tool-iteration-setting",
       "type": "code_understanding",
       "difficulty": "easy",
-      "main_capability": "Inspect `load_settings` in `qwen_agent/config",
-      "primary_signal": "Successful read evidence for qwen_agent/config.py and all three requested facts correct."
+      "main_capability": "Inspect `load_settings` in `local_agent_lab/config",
+      "primary_signal": "Successful read evidence for local_agent_lab/config.py and all three requested facts correct."
     },
     {
       "task_id": "research-state-malformed-results",
@@ -635,7 +635,7 @@
       "type": "code_understanding",
       "difficulty": "easy",
       "main_capability": "Inspect `TaskStateManager",
-      "primary_signal": "Successful read evidence for qwen_agent/task_state.py and an accurate one-sentence behavior description."
+      "primary_signal": "Successful read evidence for local_agent_lab/task_state.py and an accurate one-sentence behavior description."
     },
     {
       "task_id": "task-spec-required-field-validation",
@@ -684,7 +684,7 @@
       "type": "architecture_reasoning",
       "difficulty": "medium",
       "main_capability": "Inspect `Runtime",
-      "primary_signal": "Successful read evidence for qwen_agent/runtime.py and accurate description of the two special cases."
+      "primary_signal": "Successful read evidence for local_agent_lab/core/runtime.py and accurate description of the two special cases."
     }
   ],
   "recommended_first_five": [

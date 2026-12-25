@@ -114,7 +114,7 @@ Pull the configured model once, then start the interactive CLI:
 
 ```bash
 ollama pull qwen3:8b
-.venv/bin/python -m qwen_agent
+.venv/bin/python -m local_agent_lab
 ```
 
 The CLI asks whether to grant workspace access for that session. Without access, local file tools are unavailable. With access, the agent can list, read, search, create, and edit files within the configured root. It is instructed to make file changes only when asked.
@@ -165,7 +165,7 @@ The trace keeps the full `read_file` result while the copy sent back to the conv
 ## Project layout
 
 ```text
-qwen_agent/
+local_agent_lab/
   agent.py                 Assistant policy and session orchestration
   runtime.py               Model/tool execution loop and bounded result handling
   models/                  Provider-neutral model contract and adapters
@@ -210,4 +210,4 @@ Direct Tavily examples are available in `examples/tavily_example.py` and `exampl
 
 ## Extending the tools
 
-Register a handler with `ToolDispatcher.register_tool(...)` in `qwen_agent/tools/dispatcher.py`, including its description, JSON parameter schema, handler, and whether it requires workspace access. Add tests for tool routing and for how its results should be represented in evidence. Keep unverified search results distinct from source text that has actually been read.
+Register a handler with `ToolDispatcher.register_tool(...)` in `local_agent_lab/tools/dispatcher.py`, including its description, JSON parameter schema, handler, and whether it requires workspace access. Add tests for tool routing and for how its results should be represented in evidence. Keep unverified search results distinct from source text that has actually been read.

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_evaluator import (
+from local_agent_lab.evaluation import (
     FinalEnvironment,
     JudgeAssessment,
     TestExecution,
@@ -13,8 +13,8 @@ from agent_evaluator import (
     load_execution_trace,
     summarize_test_output,
 )
-from agent_evaluator.models import JudgeRequest
-from qwen_agent.task_spec import TaskSpec
+from local_agent_lab.evaluation.models import JudgeRequest
+from local_agent_lab.task_spec import TaskSpec
 
 
 def event(sequence: int, kind: str, **data):

@@ -9,13 +9,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .config import Settings
-from .models import ModelClient, ModelError
-from .tools.interface import ToolInterface
-from .trace import RunTrace
+from ..config import Settings
+from ..models import ModelClient, ModelError
+from ..tools.interface import ToolInterface
+from ..trace import RunTrace
 
 
-logger = logging.getLogger("local-qwen-agent")
+logger = logging.getLogger("local-agent-lab")
 
 
 @dataclass

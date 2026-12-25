@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from qwen_agent import provenance
-from qwen_agent.agent import Agent
+from local_agent_lab import provenance
+from local_agent_lab.core.agent import Agent
 from tests.test_tool_dispatch import FakeDispatcher, FakeOllama, response, settings
 
 

@@ -11,18 +11,18 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
-from . import provenance
-from . import task_state as task_state_module
-from .config import Settings
-from .models import ModelClient
-from .research_state import ResearchStateManager
+from .. import provenance
+from .. import task_state as task_state_module
+from ..config import Settings
+from ..models import ModelClient
+from ..research_state import ResearchStateManager
 from .runtime import Runtime
-from .task_state import TASK_STATE_ERROR_MESSAGE, TaskStateManager, TaskStateUpdateError
-from .tools.interface import ToolInterface
-from .trace import RunTrace
+from ..task_state import TASK_STATE_ERROR_MESSAGE, TaskStateManager, TaskStateUpdateError
+from ..tools.interface import ToolInterface
+from ..trace import RunTrace
 
 
-logger = logging.getLogger("local-qwen-agent")
+logger = logging.getLogger("local-agent-lab")
 
 # How many times one turn may be sent back when Task State files remain unmodified.
 MAX_COMPLETION_NUDGES = 2

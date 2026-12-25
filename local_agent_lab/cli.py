@@ -1,4 +1,4 @@
-"""Command-line interface for the local Qwen agent."""
+"""Command-line interface for the local-agent-lab agent."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from uuid import uuid4
 import httpx
 from ollama import ResponseError
 
-from .agent import Agent
+from .core.agent import Agent
 from .config import NUM_CTX_PRESETS, Settings, load_settings, parse_num_ctx
 from .models import LocalOllama
 from .trace import RunTrace
@@ -41,7 +41,7 @@ def _terminal_event(state: dict[str, str | None], event: str, text: str) -> None
         if channel != event:
             if channel is not None:
                 print()
-            label = "Thinking" if event == "thinking" else "Qwen"
+            label = "Thinking" if event == "thinking" else "Agent"
             print(f"\n{label}: ", end="", flush=True)
             state["channel"] = event
         print(text, end="", flush=True)
@@ -146,7 +146,7 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the local Qwen agent.")
+    parser = argparse.ArgumentParser(description="Chat with the local-agent-lab agent.")
     parser.add_argument(
         "--think",
         action=argparse.BooleanOptionalAction,

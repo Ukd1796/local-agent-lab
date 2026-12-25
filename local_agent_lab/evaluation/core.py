@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any
 
-from qwen_agent.task_spec import TaskSpec
+from local_agent_lab.task_spec import TaskSpec
 
 from .models import (
     CheckResult,

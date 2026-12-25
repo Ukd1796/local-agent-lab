@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from qwen_agent.tools.filesystem import WorkspaceFiles
+from local_agent_lab.tools.filesystem import WorkspaceFiles
 
 SOURCE = '''import json
 

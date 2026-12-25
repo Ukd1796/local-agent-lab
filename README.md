@@ -27,11 +27,11 @@ so it is not yet a measured effect. Producing measured effects like this is what
 
 | Part | Path | What it does |
 |---|---|---|
-| Agent | `qwen_agent/` | An Ollama agent loop with workspace file tools, task state, completion checks and edit guards |
-| Evaluator | `agent_evaluator/` | Scores a saved trace against a task: tests, diffs, destructive-edit checks, tool use, an optional LLM judge |
-| Experiments | `examples/run_swe_task_experiment.py` | Runs dataset tasks in clean repository snapshots, then writes traces, evaluations and comparisons |
-| Dataset | `swe_task_dataset.json` | 15 progressive tasks on this repository, from read-only questions to edits with regression tests |
-| Provenance | `qwen_agent/provenance.py` | Records the code hash, git state, prompt and tool fingerprints, model digest and settings for every run |
+| Agent | `local_agent_lab/` | An Ollama agent loop with workspace file tools, task state, completion checks and edit guards |
+| Evaluator | `local_agent_lab/evaluation/` | Scores a saved trace against a task: tests, diffs, destructive-edit checks, tool use, an optional LLM judge |
+| Experiments | `local_agent_lab/experiments/runner.py` | Runs dataset tasks in clean repository snapshots, then writes traces, evaluations and comparisons |
+| Dataset | `datasets/swe_tasks_v1.json` | 15 progressive tasks on this repository, from read-only questions to edits with regression tests |
+| Provenance | `local_agent_lab/provenance.py` | Records the code hash, git state, prompt and tool fingerprints, model digest and settings for every run |
 
 ## Quickstart
 
@@ -48,14 +48,14 @@ cp .env.example .env                                # optional keys: TAVILY_API_
 Chat with the agent:
 
 ```bash
-.venv/bin/python -m qwen_agent --num-ctx 32k
+.venv/bin/python -m local_agent_lab --num-ctx 32k
 ```
 
 Run one task as an experiment. Choose the context window with `--num-ctx`: `4k`, `8k`, `16k`, `32k`, `40k`
 or a token count. Label the setup with `--variant`.
 
 ```bash
-.venv/bin/python examples/run_swe_task_experiment.py \
+.venv/bin/python -m local_agent_lab.experiments.runner \
   --task-id research-state-malformed-results \
   --models qwen3:8b --no-think --num-ctx 32k --variant baseline
 ```

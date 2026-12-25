@@ -9,10 +9,10 @@ import argparse
 import httpx
 from ollama import ResponseError
 
-from qwen_agent.agent import Agent
-from qwen_agent.config import load_settings
-from qwen_agent.models import LocalOllama
-from qwen_agent.tools import ToolDispatcher
+from local_agent_lab.core.agent import Agent
+from local_agent_lab.config import load_settings
+from local_agent_lab.models import LocalOllama
+from local_agent_lab.tools import ToolDispatcher
 
 
 EXAMPLES = [

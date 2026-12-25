@@ -6,8 +6,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from qwen_agent.config import NUM_CTX_PRESETS, load_settings, parse_num_ctx
-from qwen_agent.models.ollama import LocalOllama
+from local_agent_lab.config import NUM_CTX_PRESETS, load_settings, parse_num_ctx
+from local_agent_lab.models.ollama import LocalOllama
 from tests.test_tool_dispatch import settings
 
 

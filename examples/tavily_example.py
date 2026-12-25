@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from qwen_agent.tools.tavily_api import RECENCY_TO_TIME_RANGE, search_tavily
+from local_agent_lab.tools.tavily_api import RECENCY_TO_TIME_RANGE, search_tavily
 
 
 def main() -> None:

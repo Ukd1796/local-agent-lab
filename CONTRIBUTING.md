@@ -12,7 +12,7 @@ The project is an early prototype. Interfaces may change; open an issue before s
    Ollama version is useful on its own. Open an issue with your `comparison.json` and the `run_context` block
    from one `trace.json`. Those record the code hash, settings, prompt fingerprints and model digest, so the
    run can be compared and reproduced.
-2. **Add a task** to `swe_task_dataset.json`. A good task:
+2. **Add a task** to `datasets/swe_tasks_v1.json`. A good task:
    - has one clear instruction;
    - lists `expected_files` (or an empty list for a read-only task);
    - includes `evaluation_notes` and `failure_modes`;
@@ -40,7 +40,7 @@ The unit tests use fake models and need neither Ollama nor API keys.
 ## Running an experiment
 
 ```bash
-.venv/bin/python examples/run_swe_task_experiment.py \
+.venv/bin/python -m local_agent_lab.experiments.runner \
   --task-id research-state-malformed-results \
   --models qwen3:8b --no-think --num-ctx 32k --variant my-change
 ```

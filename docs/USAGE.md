@@ -41,27 +41,27 @@ Set `OLLAMA_THINK=false` to request no thinking output during answer generation.
 setting for a single interactive run with `--think` or `--no-think`:
 
 ```bash
-.venv/bin/python -m qwen_agent --no-think
+.venv/bin/python -m local_agent_lab --no-think
 ```
 
 The structured task-state request keeps thinking disabled independently of this setting.
 
 ```bash
 ollama pull qwen3:8b
-.venv/bin/python -m qwen_agent
+.venv/bin/python -m local_agent_lab
 ```
 
 Or use the installed command:
 
 ```bash
-.venv/bin/qwen-agent
+.venv/bin/agent-lab
 ```
 
 Type `/exit` to quit or `/reset` to clear conversation history. The terminal streams Qwen's `Thinking:` channel separately from `Qwen:` answer text when the model provides it.
 
 ## Tool structure
 
-Built-in tools live in `qwen_agent/tools/dispatcher.py`. At startup, the CLI asks whether to grant this session access to `WORKSPACE_ROOT`. If allowed, it scans the workspace at startup and refreshes a bounded file inventory before every request. The model receives that inventory and can use generic filesystem tools (`list_files`, `read_file`, `search_files`, `write_file`, and `edit_file`) across multiple projects inside the workspace. The default is the repository itself. Paths are relative to that workspace root; include a project folder in the path when needed. Set `WORKSPACE_ROOT` in `.env` to choose a different workspace (for example `..` to make sibling projects available). Relative values are resolved from the repository root.
+Built-in tools live in `local_agent_lab/tools/dispatcher.py`. At startup, the CLI asks whether to grant this session access to `WORKSPACE_ROOT`. If allowed, it scans the workspace at startup and refreshes a bounded file inventory before every request. The model receives that inventory and can use generic filesystem tools (`list_files`, `read_file`, `search_files`, `write_file`, and `edit_file`) across multiple projects inside the workspace. The default is the repository itself. Paths are relative to that workspace root; include a project folder in the path when needed. Set `WORKSPACE_ROOT` in `.env` to choose a different workspace (for example `..` to make sibling projects available). Relative values are resolved from the repository root.
 
 The filesystem tools skip dependency/build folders, reject symlinks and paths outside the workspace root, limit file size, and do not expose `.env` secrets. For Python code questions involving a named function or method, the `find_function_or_method` tool returns exact or regex matches, plus close-name suggestions for likely typos, in the specified file. The agent then reads the selected line range before explaining the implementation. This tool is read-only and does not search outside the requested file.
 
@@ -73,11 +73,11 @@ The interactive CLI saves one JSON file per CLI session in `traces/`. It adds ea
 
 ## Task specifications
 
-`qwen_agent.task_spec.TaskSpec` describes a task independently of the agent, its execution trace, and any evaluator. Its `evaluation_config` is an open, JSON-compatible dictionary for task-specific criteria; it contains data only, not evaluation logic. Example specs for code modification, debugging, and code understanding are in `examples/task_specs.py` and can be printed with `.venv/bin/python -m examples.task_specs`.
+`local_agent_lab.task_spec.TaskSpec` describes a task independently of the agent, its execution trace, and any evaluator. Its `evaluation_config` is an open, JSON-compatible dictionary for task-specific criteria; it contains data only, not evaluation logic. Example specs for code modification, debugging, and code understanding are in `examples/task_specs.py` and can be printed with `.venv/bin/python -m examples.task_specs`.
 
 ## Standalone evaluation
 
-The top-level `agent_evaluator` package evaluates saved traces without importing or starting the agent runtime. Call `evaluate(task, trace, environment)` directly, or use the JSON loaders and example CLI:
+The top-level `local_agent_lab.evaluation` package evaluates saved traces without importing or starting the agent runtime. Call `evaluate(task, trace, environment)` directly, or use the JSON loaders and example CLI:
 
 ```bash
 .venv/bin/python -m examples.evaluate_trace traces/session_<id>.json --turn 1 --example code-understanding
@@ -96,13 +96,13 @@ Add `OPENAI_API_KEY` to `.env` and pass `--judge openai` to assess each task tra
 `--judge none` skips semantic assessment. `OPENAI_JUDGE_MODEL` selects the OpenAI model.
 
 ```bash
-.venv/bin/python examples/run_swe_task_experiment.py --tasks 5 --judge openai
+.venv/bin/python -m local_agent_lab.experiments.runner --tasks 5 --judge openai
 ```
 
 To run only one dataset task from a clean snapshot, select its `task_id`. For example, task 5:
 
 ```bash
-.venv/bin/python examples/run_swe_task_experiment.py \
+.venv/bin/python -m local_agent_lab.experiments.runner \
   --task-id research-state-malformed-results --models qwen3:8b --no-think --judge openai
 ```
 

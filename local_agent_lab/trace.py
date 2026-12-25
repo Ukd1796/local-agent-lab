@@ -127,7 +127,7 @@ class RunTrace:
     finished_at: str | None = None
     user_prompt: str | None = None
     assistant_response: str | None = None
-    # Code, prompt, model and settings fingerprint (see qwen_agent.provenance).
+    # Code, prompt, model and settings fingerprint (see local_agent_lab.provenance).
     run_context: dict[str, Any] = field(default_factory=dict)
     events: list[TraceEvent] = field(default_factory=list)
 

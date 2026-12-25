@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from agent_evaluator import (
+from local_agent_lab.evaluation import (
     FinalEnvironment,
     evaluate,
     load_environment,
