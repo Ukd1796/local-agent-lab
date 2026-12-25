@@ -31,7 +31,7 @@ def search_tavily(
     load_dotenv(AGENT_DIR / ".env")
     api_key = os.getenv("TAVILY_API_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("TAVILY_API_KEY is missing. Set it in local-qwen-agent/.env or your environment.")
+        raise RuntimeError("TAVILY_API_KEY is missing. Set it in .env or your environment.")
     if not query.strip():
         raise ValueError("query cannot be empty")
     if not 1 <= max_results <= 20:

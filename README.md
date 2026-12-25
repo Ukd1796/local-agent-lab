@@ -1,0 +1,83 @@
+# local-agent-lab
+
+**How much of a local model's coding-agent performance comes from the model, and how much from the harness
+around it?**
+
+local-agent-lab is a small, readable coding agent for local models served by [Ollama](https://ollama.com).
+It comes with an evaluator and an experiment runner. You can change one harness setting at a time, such as
+the context window, edit-tool guards, completion checks, prompts or thinking mode, and measure the effect on
+real repository tasks with full run provenance.
+
+> **Status:** early prototype (v0.1). Interfaces will change. Results so far are single runs on a single
+> machine; treat them as leads, not conclusions.
+
+## Why the harness matters: an example
+
+Ollama applies its own small default context window unless the client sets `num_ctx`. It **silently drops
+the start of longer prompts**, which is where the system prompt and task state live. In a direct check, a
+prompt of ~5,550 tokens was cut to 2,050 tokens, and the model could no longer answer a question about its
+own system message. With `num_ctx` set to 32k, it read all 5,550 tokens and answered correctly.
+
+In an agent run, the prompt grew to ~26,900 characters while the tokens Ollama actually read stayed under
+~4,000. The agent re-read files it had just edited, ignored a reminder, and ran out of tool calls. After the
+fix, the token count tracked the prompt size and those behaviours disappeared. That was one run per condition,
+so it is not yet a measured effect. Producing measured effects like this is what the project is for.
+
+## What's inside
+
+| Part | Path | What it does |
+|---|---|---|
+| Agent | `qwen_agent/` | An Ollama agent loop with workspace file tools, task state, completion checks and edit guards |
+| Evaluator | `agent_evaluator/` | Scores a saved trace against a task: tests, diffs, destructive-edit checks, tool use, an optional LLM judge |
+| Experiments | `examples/run_swe_task_experiment.py` | Runs dataset tasks in clean repository snapshots, then writes traces, evaluations and comparisons |
+| Dataset | `swe_task_dataset.json` | 15 progressive tasks on this repository, from read-only questions to edits with regression tests |
+| Provenance | `qwen_agent/provenance.py` | Records the code hash, git state, prompt and tool fingerprints, model digest and settings for every run |
+
+## Quickstart
+
+Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), and Ollama with a tool-calling model.
+
+```bash
+ollama pull qwen3:8b
+uv venv
+uv pip install --python .venv/bin/python -e .
+cp .env.example .env                                # optional keys: TAVILY_API_KEY (web search), OPENAI_API_KEY (judge)
+.venv/bin/python -m unittest discover -s tests      # no Ollama or API keys needed
+```
+
+Chat with the agent:
+
+```bash
+.venv/bin/python -m qwen_agent --num-ctx 32k
+```
+
+Run one task as an experiment. Choose the context window with `--num-ctx`: `4k`, `8k`, `16k`, `32k`, `40k`
+or a token count. Label the setup with `--variant`.
+
+```bash
+.venv/bin/python examples/run_swe_task_experiment.py \
+  --task-id research-state-malformed-results \
+  --models qwen3:8b --no-think --num-ctx 32k --variant baseline
+```
+
+Results are written to `experiment_runs/<run_id>/`. Add `--judge openai` for the LLM judge.
+
+**Note:** experiment workspaces are built from the last commit (`HEAD`), so commit your changes before you
+run tasks against them.
+
+## Documentation
+
+- [docs/USAGE.md](docs/USAGE.md): setup, the agent CLI, tools, standalone evaluation, examples and
+  troubleshooting.
+- [docs/GUIDE.md](docs/GUIDE.md): architecture, the request lifecycle, data and permissions, and the
+  evidence trace.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute results, tasks and harness changes.
+
+## Contributing
+
+The most useful contributions are **results from your own model and hardware**, **new tasks**, and **harness
+changes measured before and after**. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache License 2.0](LICENSE).

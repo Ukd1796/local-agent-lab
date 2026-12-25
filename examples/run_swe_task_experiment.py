@@ -1,4 +1,4 @@
-"""Run the first five dataset tasks sequentially against local Ollama models.
+"""Run dataset tasks sequentially against local Ollama models (default: the first five).
 
 Each model gets its own temporary clean snapshot of the repository HEAD commit
 captured when the experiment starts. Changes carry forward between tasks for
@@ -23,7 +23,7 @@ from typing import Any
 
 
 AGENT_PROJECT = Path(__file__).resolve().parents[1]
-REPOSITORY_ROOT = AGENT_PROJECT.parent
+REPOSITORY_ROOT = AGENT_PROJECT  # The project is the repository root.
 DATASET_PATH = REPOSITORY_ROOT / "swe_task_dataset.json"
 sys.path.insert(0, str(AGENT_PROJECT))
 
@@ -32,19 +32,11 @@ from agent_evaluator import (  # noqa: E402
 )
 from qwen_agent import provenance  # noqa: E402
 from qwen_agent.agent import Agent  # noqa: E402
-from qwen_agent.config import Settings  # noqa: E402
+from qwen_agent.config import NUM_CTX_PRESETS, Settings, parse_num_ctx  # noqa: E402
 from qwen_agent.models import LocalOllama  # noqa: E402
 from qwen_agent.task_spec import TaskSpec  # noqa: E402
 from qwen_agent.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
 from qwen_agent.tools import ToolDispatcher  # noqa: E402
-
-
-EVIDENCE_FILES: dict[str, list[str]] = {
-    "explain-tool-call-parsing": ["qwen_agent/runtime.py"],
-    "explain-file-read-ranges": ["qwen_agent/tools/filesystem.py"],
-    "explain-time-tool-inputs": ["qwen_agent/tools/dispatcher.py"],
-    "explain-tool-iteration-setting": ["qwen_agent/config.py"],
-}
 
 
 TEST_OUTPUT_TAIL_CHARS = 2_000
@@ -109,8 +101,8 @@ def _task_spec(task: dict[str, Any]) -> TaskSpec:
         evaluation_config["expected_behavior"] = ["malformed_search_state_payloads_safe"]
     elif task["task_id"] == "search-malformed-results":
         evaluation_config["expected_behavior"] = ["malformed_upstream_results_are_structured"]
-    if task["task_id"] in EVIDENCE_FILES:
-        evaluation_config["required_evidence_files"] = EVIDENCE_FILES[task["task_id"]]
+    if evidence := task.get("evaluation_notes", {}).get("required_evidence_files"):
+        evaluation_config["required_evidence_files"] = list(evidence)
     return TaskSpec(
         task_id=task["task_id"],
         task_type=task["task_type"],
@@ -205,11 +197,12 @@ async def _run_model(
     judge: OpenAIJudge | None,
     base_commit: str,
     variant: str | None = None,
+    num_ctx: int = 32_768,
 ) -> dict[str, Any]:
     model_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f"qwen-swe-{_safe_name(model_name)}-") as temp_dir:
         return await _run_model_in_workspace(
-            model_name, tasks, model_root, dataset, Path(temp_dir), ollama_think, judge, base_commit, variant,
+            model_name, tasks, model_root, dataset, Path(temp_dir), ollama_think, judge, base_commit, variant, num_ctx,
         )
 
 
@@ -223,8 +216,9 @@ async def _run_model_in_workspace(
     judge: OpenAIJudge | None,
     base_commit: str,
     variant: str | None = None,
+    num_ctx: int = 32_768,
 ) -> dict[str, Any]:
-    project = workspace_root / "local-qwen-agent"
+    project = (workspace_root / dataset.get("repository", {}).get("path", ".")).resolve()
     _create_snapshot(workspace_root, base_commit)
     settings = Settings(
         workspace_root=project,
@@ -237,6 +231,7 @@ async def _run_model_in_workspace(
         max_tool_result_chars=12000,
         verbose=False,
         ollama_think=ollama_think,
+        num_ctx=num_ctx,
     )
     dispatcher = ToolDispatcher(settings, workspace_access=True)
     model = LocalOllama(settings)
@@ -358,6 +353,7 @@ async def _run_model_in_workspace(
         "model_digest": model.model_digest,
         "variant": variant,
         "ollama_think": ollama_think,
+        "num_ctx": num_ctx,
         "agent_code": provenance.code_provenance(),
         "semantic_judge": judge.model if judge else None,
         "base_commit": base_commit,
@@ -371,9 +367,8 @@ async def _run_model_in_workspace(
 
 
 def _load_tasks(dataset: dict[str, Any], task_count: int) -> list[dict[str, Any]]:
-    by_id = {task["task_id"]: task for task in dataset["tasks"]}
-    ids = [item["task_id"] for item in dataset["recommended_first_five"][:task_count]]
-    return [by_id[task_id] for task_id in ids]
+    """The first ``task_count`` tasks in dataset sequence order (the first five are the smoke test)."""
+    return sorted(dataset["tasks"], key=lambda task: task["sequence"])[:task_count]
 
 
 def main() -> None:
@@ -381,7 +376,7 @@ def main() -> None:
     parser.add_argument("--models", default="qwen3:8b,qwen3:14b", help="Comma-separated Ollama model tags")
     parser.add_argument(
         "--tasks", type=int, default=None,
-        help="How many recommended tasks to run in order (default: 5; mutually exclusive with --task-id)",
+        help="How many tasks to run in sequence order (default: 5, the smoke test; mutually exclusive with --task-id)",
     )
     parser.add_argument(
         "--task-id", help="Run only the task with this dataset task_id, from a clean repository snapshot",
@@ -398,14 +393,19 @@ def main() -> None:
         help="Enable or disable Ollama thinking output (overrides OLLAMA_THINK).",
     )
     parser.add_argument(
+        "--num-ctx",
+        type=parse_num_ctx,
+        default=None,
+        metavar="SIZE",
+        help=f"Context window: {', '.join(NUM_CTX_PRESETS)} or a token count (overrides OLLAMA_NUM_CTX; default 32k)",
+    )
+    parser.add_argument(
         "--judge", choices=("none", "openai"), default="none",
         help="Optionally assess each task trajectory with GPT-4o mini (requires OPENAI_API_KEY).",
     )
     args = parser.parse_args()
     if args.task_id and args.tasks is not None:
         parser.error("--task-id and --tasks cannot be used together")
-    if args.tasks is not None and not 1 <= args.tasks <= 5:
-        parser.error("--tasks must be between 1 and 5")
     if not DATASET_PATH.is_file():
         parser.error(f"Dataset not found: {DATASET_PATH}")
     if args.think is None:
@@ -419,7 +419,13 @@ def main() -> None:
     else:
         ollama_think = args.think
 
+    try:
+        num_ctx = args.num_ctx or parse_num_ctx(os.environ.get("OLLAMA_NUM_CTX", "32k"))
+    except ValueError as exc:
+        parser.error(str(exc))
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    if args.tasks is not None and not 1 <= args.tasks <= len(dataset["tasks"]):
+        parser.error(f"--tasks must be between 1 and {len(dataset['tasks'])}")
     base_commit = _current_commit()
     print(f"Experiment base commit: {base_commit}", flush=True)
     agent_code = provenance.code_provenance()
@@ -441,11 +447,14 @@ def main() -> None:
     run_root.mkdir(parents=True, exist_ok=False)
     reports = []
     print(f"Ollama thinking: {'enabled' if ollama_think else 'disabled'}", flush=True)
+    print(f"Context window: {num_ctx:,} tokens", flush=True)
     for model_name in [item.strip() for item in args.models.split(",") if item.strip()]:
         print(f"Running {len(tasks)} task(s) with {model_name}", flush=True)
         model_root = run_root / _safe_name(model_name)
         report = asyncio.run(
-            _run_model(model_name, tasks, model_root, dataset, ollama_think, judge, base_commit, args.variant)
+            _run_model(
+                model_name, tasks, model_root, dataset, ollama_think, judge, base_commit, args.variant, num_ctx,
+            )
         )
         reports.append(report)
         for task in report["tasks"]:

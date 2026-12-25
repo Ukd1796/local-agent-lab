@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import logging
 import re
 from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
 from . import provenance
@@ -30,6 +32,62 @@ def _same_workspace_path(left: str, right: str) -> bool:
     a = left.replace("\\", "/").removeprefix("./").strip("/")
     b = right.replace("\\", "/").removeprefix("./").strip("/")
     return bool(a and b) and (a == b or a.endswith("/" + b) or b.endswith("/" + a))
+
+
+def _is_test_file(path: str) -> bool:
+    """A Python file named test_*.py / *_test.py, or any .py file under a tests/ directory."""
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    if not parts or not parts[-1].endswith(".py"):
+        return False
+    name = parts[-1]
+    return name.startswith("test_") or name.endswith("_test.py") or "tests" in parts[:-1]
+
+
+def _base_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return ""
+
+
+def _collectable_tests(source: str) -> tuple[set[str], list[tuple[str, int]]]:
+    """Tests a runner would collect from ``source``, plus each TestCase class and its last line.
+
+    Counts ``test*`` methods of top-level classes subclassing ``*TestCase`` (a repeated name
+    replaces the earlier one, as in Python). Without TestCase classes, counts top-level
+    ``test*`` functions (pytest style). Unparseable source has no tests.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return set(), []
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    names: set[str] = set()
+    classes: list[tuple[str, int]] = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and any(_base_name(base).endswith("TestCase") for base in node.bases):
+            classes.append((node.name, node.end_lineno or node.lineno))
+            names.update(
+                f"{node.name}.{item.name}" for item in node.body
+                if isinstance(item, functions) and item.name.startswith("test")
+            )
+    if not classes:
+        names = {node.name for node in tree.body if isinstance(node, functions) and node.name.startswith("test")}
+    return names, classes
+
+
+def _read_workspace_source(root: Path, path: str) -> str:
+    """Read a workspace file directly (not a tool call); missing or outside the root reads as empty."""
+    root = root.resolve()
+    candidate = Path(path)
+    target = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        return ""
+    try:
+        return target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 
 def _tool_succeeded(result: str) -> bool:
@@ -265,7 +323,7 @@ Implementation:
         tool_chars = chars([getattr(item, "__dict__", item) for item in (tools or [])])
         total = sum(sizes.values()) + tool_chars
         estimated_tokens = (total + 3) // 4
-        capacity = 32768
+        capacity = self.settings.num_ctx
         filled = min(10, round(10 * estimated_tokens / capacity))
         bar = "█" * filled + "░" * (10 - filled)
         lines = [
@@ -280,7 +338,7 @@ Implementation:
             "│                                     │",
             f"│ Total:              {total:>7,} chars      │",
             f"│ Estimated tokens (÷4): ~{estimated_tokens:<5,}           │",
-            f"│ Context: {estimated_tokens / 1000:.1f}K / 32K  [{bar}]  │",
+            f"│ Context: {estimated_tokens / 1000:.1f}K / {capacity / 1024:.0f}K  [{bar}]  │",
         ]
         if prompt_eval_count is not None:
             lines.insert(-1, f"│ Ollama prompt tokens: {prompt_eval_count:>6,}           │")
@@ -366,6 +424,14 @@ Implementation:
         messages.extend([*self._context_messages(), current_turn[0]])
         current_user_index = len(messages) - 1
         modified_paths: list[str] = []
+        root = self.settings.workspace_root
+        # Tests collected from each test-file target before this turn; an edit must add one.
+        test_baselines = {
+            target: _collectable_tests(_read_workspace_source(root, target))[0]
+            for target in (state.files_to_modify if workspace_access else [])
+            if _is_test_file(target)
+        }
+        nudge_counts = {"missing_files": 0, "no_new_tests": 0}
 
         def unapplied_targets() -> list[str]:
             if not workspace_access:
@@ -375,20 +441,74 @@ Implementation:
                 if not any(_same_workspace_path(target, path) for path in modified_paths)
             ]
 
+        def test_status() -> list[dict[str, Any]]:
+            """Per test-file target: collected tests before and after, for targets that were edited."""
+            report = []
+            for target, before in test_baselines.items():
+                written = next((path for path in reversed(modified_paths) if _same_workspace_path(target, path)), None)
+                if written is None:
+                    continue  # Still unmodified; the missing-files check covers it.
+                after, classes = _collectable_tests(_read_workspace_source(root, written))
+                report.append({
+                    "path": target,
+                    "tests_before": len(before),
+                    "tests_after": len(after),
+                    "new_tests": sorted(after - before),
+                    "classes": classes,
+                })
+            return report
+
+        def no_new_tests_nudge(lacking: list[dict[str, Any]]) -> str:
+            parts = []
+            for item in lacking:
+                where = (
+                    "Test classes in this file: "
+                    + ", ".join(f"{name} (ends at line {end})" for name, end in item["classes"])
+                    + ". unittest only runs methods whose names start with `test` inside a class that subclasses "
+                    "unittest.TestCase; helper classes and nested functions are not collected, and a repeated "
+                    "method name replaces the earlier test."
+                    if item["classes"] else
+                    "Tests are collected from top-level functions whose names start with `test`; nested "
+                    "functions are not collected, and a repeated name replaces the earlier test."
+                )
+                parts.append(
+                    f"{item['path']} was edited but no new test will be collected "
+                    f"(collected tests before: {item['tests_before']}, after: {item['tests_after']}). {where}"
+                )
+            return (
+                " ".join(parts)
+                + " Add the new test where it will be collected: use read_file with start_line/end_line near the "
+                "end of the right class (or search_files for it) to see its last lines, then edit_file anchored on "
+                "those lines. If no new test is needed, say why in the final answer."
+            )
+
         def completion_check(draft: str, nudges_so_far: int) -> str | None:
             missing = unapplied_targets()
-            if not missing or nudges_so_far >= MAX_COMPLETION_NUDGES:
-                return None
-            trace.completion_check(
-                status="nudged", missing_files=missing, nudge=nudges_so_far + 1, draft_chars=len(draft),
-            )
-            return (
+            if missing:
+                if nudge_counts["missing_files"] >= MAX_COMPLETION_NUDGES:
+                    return None
+                nudge_counts["missing_files"] += 1
+                trace.completion_check(
+                    status="nudged", reason="missing_files", missing_files=missing,
+                    nudge=nudges_so_far + 1, draft_chars=len(draft),
+                )
+                return (
                 "Task State lists files to modify that have not been changed in this turn: "
                 + ", ".join(missing)
                 + ". Your last reply described work without applying it. Apply the remaining changes now with "
                 "edit_file (or write_file for a new file), then give your final answer. If a listed file needs "
                 "no change, say why in the final answer."
+                )
+            lacking = [item for item in test_status() if not item["new_tests"]]
+            if not lacking or nudge_counts["no_new_tests"] >= MAX_COMPLETION_NUDGES:
+                return None
+            nudge_counts["no_new_tests"] += 1
+            trace.completion_check(
+                status="nudged", reason="no_new_tests", missing_files=[],
+                tests=[{key: value for key, value in item.items() if key != "classes"} for item in lacking],
+                nudge=nudges_so_far + 1, draft_chars=len(draft),
             )
+            return no_new_tests_nudge(lacking)
 
         def after_tool(name: str, arguments: Any, result: str) -> None:
             if name in {"edit_file", "write_file"} and isinstance(arguments, dict) and _tool_succeeded(result):
@@ -415,11 +535,15 @@ Implementation:
         )
         if state.files_to_modify and workspace_access:
             missing = unapplied_targets()
+            tests = [{key: value for key, value in item.items() if key != "classes"} for item in test_status()]
+            reason = "missing_files" if missing else "no_new_tests" if any(not t["new_tests"] for t in tests) else None
             trace.completion_check(
-                status="unresolved" if missing else "complete",
+                status="unresolved" if reason else "complete",
+                reason=reason,
                 missing_files=missing,
                 files_to_modify=list(state.files_to_modify),
                 modified_files=list(dict.fromkeys(modified_paths)),
+                tests=tests,
             )
         return await self._finish_turn(
             runtime_result.answer,

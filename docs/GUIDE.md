@@ -1,6 +1,6 @@
-# Local Qwen Agent: Project Guide
+# local-agent-lab: Project Guide
 
-This document describes the current design, setup, and operating limits of the Local Qwen Agent. It is written for users and contributors evaluating the project as an open-source codebase.
+This document describes the current design, setup, and operating limits of the agent in local-agent-lab. It is written for users and contributors evaluating the project as an open-source codebase.
 
 > **Project status:** prototype. Workspace claims are generated from model prompts and tool results; no independent claim evaluator currently checks them. Web search result pages are not fetched.
 
@@ -62,7 +62,7 @@ Candidate web-search sources and snippets are kept in a small research ledger sc
 
 ## Installation and configuration
 
-Run commands from the `local-qwen-agent` directory:
+Run commands from the repository root:
 
 ```bash
 uv venv
@@ -93,7 +93,7 @@ MAX_TOOL_RESULT_CHARS=12000
 VERBOSE=false
 ```
 
-The `.env` file is ignored by Git. Do not commit API keys or other credentials. `WORKSPACE_ROOT` is resolved relative to the `local-qwen-agent` directory unless it is an absolute path. The default (`..`) points to the parent directory, making sibling project folders available if workspace access is granted.
+The `.env` file is ignored by Git. Do not commit API keys or other credentials. `WORKSPACE_ROOT` is resolved relative to the repository root unless it is an absolute path. The default (`.`) is the repository itself; set it to a parent folder to make sibling projects available if workspace access is granted.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |

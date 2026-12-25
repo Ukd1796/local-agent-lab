@@ -15,7 +15,7 @@ import httpx
 from ollama import ResponseError
 
 from .agent import Agent
-from .config import Settings, load_settings
+from .config import NUM_CTX_PRESETS, Settings, load_settings, parse_num_ctx
 from .models import LocalOllama
 from .trace import RunTrace
 from .tools import ToolDispatcher
@@ -76,7 +76,7 @@ async def run_interactive(settings: Settings, *, workspace_access: bool = False)
         ) from exc
 
     agent = Agent(settings, dispatcher, ollama)
-    print("Local Qwen Research Agent")
+    print("local-agent-lab: local research and coding agent")
     print(f"Model: {settings.ollama_model}")
     if workspace_access:
         print(f"Workspace: {settings.workspace_root}")
@@ -153,6 +153,16 @@ def main() -> None:
         default=None,
         help="Enable or disable Ollama thinking output for answer generation (overrides OLLAMA_THINK).",
     )
+    parser.add_argument(
+        "--num-ctx",
+        type=parse_num_ctx,
+        default=None,
+        metavar="SIZE",
+        help=(
+            f"Context window: {', '.join(NUM_CTX_PRESETS)} or a token count (overrides OLLAMA_NUM_CTX; "
+            "default 32k). Larger windows use more memory."
+        ),
+    )
     args = parser.parse_args()
     try:
         settings = load_settings()
@@ -160,11 +170,14 @@ def main() -> None:
         raise SystemExit(f"Configuration error: {exc}") from exc
     if args.think is not None:
         settings = replace(settings, ollama_think=args.think)
+    if args.num_ctx is not None:
+        settings = replace(settings, num_ctx=args.num_ctx)
     logging.basicConfig(
         level=logging.DEBUG if settings.verbose else logging.INFO,
         format="%(message)s",
     )
     print(f"Ollama thinking: {'enabled' if settings.ollama_think else 'disabled'}")
+    print(f"Context window: {settings.num_ctx:,} tokens")
     print(f"Workspace access request: {settings.workspace_root}")
     print("If granted, the agent can list, read, search, create, and edit files in this workspace.")
     print("It will only make file changes when you ask it to change something.")

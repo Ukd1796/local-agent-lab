@@ -1,17 +1,6 @@
-# Local Qwen Research Agent
+# Usage and reference
 
-A local Ollama agent with a model-directed tool dispatcher. Qwen chooses tools from their descriptions, the harness invokes them, then streams the tool results back to the model. It includes Tavily search, current time, calculator, and project-scoped file tools.
-
-See [INSTRUCTIONS.md](INSTRUCTIONS.md) for the architecture, setup details, tool boundaries, evidence flow, limitations, and open-source release notes.
-
-```text
-local-qwen-agent/
-├── qwen_agent/       # agent, CLI, config, Ollama client, and tools/
-├── examples/         # direct Tavily example, research examples, smoke check
-├── tests/            # dispatcher and agent tests
-├── .env.example      # configuration template; create a local .env from this file
-└── pyproject.toml
-```
+Detailed setup, agent usage, tools, evaluation and examples. Run all commands from the repository root.
 
 ## Requirements and setup
 
@@ -21,7 +10,7 @@ local-qwen-agent/
 - A Tavily API key
 - A Qwen model installed in Ollama with tool-calling support
 
-From this directory:
+From the repository root:
 
 ```bash
 uv venv
@@ -72,7 +61,7 @@ Type `/exit` to quit or `/reset` to clear conversation history. The terminal str
 
 ## Tool structure
 
-Built-in tools live in `qwen_agent/tools/dispatcher.py`. At startup, the CLI asks whether to grant this session access to `WORKSPACE_ROOT`. If allowed, it scans the workspace at startup and refreshes a bounded file inventory before every request. The model receives that inventory and can use generic filesystem tools (`list_files`, `read_file`, `search_files`, `write_file`, and `edit_file`) across multiple projects inside the workspace. The default is the parent of `local-qwen-agent`, so sibling folders are available. Paths are relative to that workspace root; include a project folder in the path when needed. Set `WORKSPACE_ROOT` in `.env` to choose a different workspace. Relative values are resolved from this folder.
+Built-in tools live in `qwen_agent/tools/dispatcher.py`. At startup, the CLI asks whether to grant this session access to `WORKSPACE_ROOT`. If allowed, it scans the workspace at startup and refreshes a bounded file inventory before every request. The model receives that inventory and can use generic filesystem tools (`list_files`, `read_file`, `search_files`, `write_file`, and `edit_file`) across multiple projects inside the workspace. The default is the repository itself. Paths are relative to that workspace root; include a project folder in the path when needed. Set `WORKSPACE_ROOT` in `.env` to choose a different workspace (for example `..` to make sibling projects available). Relative values are resolved from the repository root.
 
 The filesystem tools skip dependency/build folders, reject symlinks and paths outside the workspace root, limit file size, and do not expose `.env` secrets. For Python code questions involving a named function or method, the `find_function_or_method` tool returns exact or regex matches, plus close-name suggestions for likely typos, in the specified file. The agent then reads the selected line range before explaining the implementation. This tool is read-only and does not search outside the requested file.
 

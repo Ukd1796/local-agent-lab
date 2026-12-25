@@ -1,8 +1,0 @@
-.venv/
-traces/
-.env
-__pycache__/
-*.py[cod]
-build/
-dist/
-*.egg-info/

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,12 +35,22 @@ class ProvenanceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(code["source_sha256"]), 64)
         self.assertEqual(code["source_sha256"], provenance.source_sha256())
-        # Running from a git checkout in this repository.
+        if not (provenance.PROJECT_ROOT / ".git").exists():
+            # Experiment workspaces are `git archive` snapshots with no .git: git fields are simply empty.
+            self.assertFalse(code["git_commit"])
+            return
         self.assertRegex(code["git_commit"] or "", r"^[0-9a-f]{40}$")
         self.assertIsInstance(code["git_dirty"], bool)
-        # Paths are repository-relative and intact (a stripped status line would cut the first one).
+        # Paths are repository-relative and intact: a stripped status line would cut the first
+        # character of the first path, so its top-level folder or file would not exist.
+        committed = set(subprocess.run(
+            ["git", "-C", str(provenance.PROJECT_ROOT), "ls-tree", "--name-only", "HEAD"],
+            capture_output=True, text=True, check=True,
+        ).stdout.split())
         for path in code["git_dirty_files"]:
-            self.assertTrue(path.startswith("local-qwen-agent/"), path)
+            top_level = path.split(" -> ")[-1].strip('"').split("/")[0]
+            # Present now, or a deleted entry that exists in HEAD.
+            self.assertTrue((provenance.PROJECT_ROOT / top_level).exists() or top_level in committed, path)
 
     async def test_each_trace_records_run_context(self):
         model = FakeOllama([response("Hello.")])

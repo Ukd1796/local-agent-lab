@@ -26,6 +26,30 @@ class Settings:
     max_tool_result_chars: int
     verbose: bool
     ollama_think: bool = True
+    # Context window (tokens) requested from Ollama for every call. Ollama's own default is
+    # much smaller and silently drops the start of longer prompts (system prompt, task state).
+    num_ctx: int = 32_768
+
+
+# Selectable context-window sizes. Larger windows use more memory and process prompts slower.
+NUM_CTX_PRESETS: dict[str, int] = {"4k": 4_096, "8k": 8_192, "16k": 16_384, "32k": 32_768, "40k": 40_960}
+MIN_NUM_CTX, MAX_NUM_CTX = 2_048, 262_144
+
+
+def parse_num_ctx(value: str | int) -> int:
+    """Accept a preset name (4k, 8k, 16k, 32k, 40k) or an exact token count."""
+    text = str(value).strip().lower()
+    if text in NUM_CTX_PRESETS:
+        return NUM_CTX_PRESETS[text]
+    try:
+        tokens = int(text)
+    except ValueError:
+        raise ValueError(
+            f"Context window must be one of {', '.join(NUM_CTX_PRESETS)} or a number of tokens, got {value!r}"
+        ) from None
+    if not MIN_NUM_CTX <= tokens <= MAX_NUM_CTX:
+        raise ValueError(f"Context window must be between {MIN_NUM_CTX} and {MAX_NUM_CTX} tokens, got {tokens}")
+    return tokens
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -41,7 +65,7 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 def load_settings() -> Settings:
-    configured_root = Path(os.getenv("WORKSPACE_ROOT", "..")).expanduser()
+    configured_root = Path(os.getenv("WORKSPACE_ROOT", ".")).expanduser()
     workspace_root = (AGENT_DIR / configured_root).resolve() if not configured_root.is_absolute() else configured_root.resolve()
     if not workspace_root.exists() or not workspace_root.is_dir():
         raise ValueError(f"WORKSPACE_ROOT must point to an existing directory: {workspace_root}")
@@ -73,6 +97,7 @@ def load_settings() -> Settings:
         raise ValueError(f"USER_TIMEZONE must be a valid IANA timezone: {timezone}") from exc
 
     ollama_think = _env_bool("OLLAMA_THINK", True)
+    num_ctx = parse_num_ctx(os.getenv("OLLAMA_NUM_CTX", "32k"))
 
     return Settings(
         workspace_root=workspace_root,
@@ -85,4 +110,5 @@ def load_settings() -> Settings:
         max_tool_result_chars=tool_result_chars,
         verbose=os.getenv("VERBOSE", "false").lower() in {"1", "true", "yes", "on"},
         ollama_think=ollama_think,
+        num_ctx=num_ctx,
     )

@@ -18,6 +18,7 @@ class LocalOllama:
         self.settings = settings
         self.client = AsyncClient(host=settings.ollama_host)
         self.model_digest: str | None = None  # Set by check_model().
+        self.model_context_length: int | None = None  # Set by check_model().
 
     @property
     def model_name(self) -> str:
@@ -61,6 +62,23 @@ class LocalOllama:
             ),
             None,
         )
+        self.model_context_length = await self._model_context_length()
+        if self.model_context_length and self.settings.num_ctx > self.model_context_length:
+            raise RuntimeError(
+                f"Context window {self.settings.num_ctx} exceeds the {self.model_context_length} tokens "
+                f"{self.settings.ollama_model} supports. Choose a smaller OLLAMA_NUM_CTX / --num-ctx."
+            )
+
+    async def _model_context_length(self) -> int | None:
+        """The model's maximum context length as reported by Ollama, if available."""
+        try:
+            info = getattr(await self.client.show(self.settings.ollama_model), "modelinfo", None) or {}
+        except (ResponseError, httpx.HTTPError):
+            return None
+        return next(
+            (int(value) for key, value in info.items() if key.endswith(".context_length") and isinstance(value, int)),
+            None,
+        )
 
     async def chat(
         self,
@@ -74,6 +92,7 @@ class LocalOllama:
             "model": self.settings.ollama_model,
             "messages": messages,
             "stream": False,
+            "options": {"num_ctx": self.settings.num_ctx},
         }
         if tools:
             options["tools"] = self._format_tools(tools)
@@ -98,6 +117,7 @@ class LocalOllama:
             "messages": messages,
             "stream": True,
             "think": think,
+            "options": {"num_ctx": self.settings.num_ctx},
         }
         if tools:
             options["tools"] = self._format_tools(tools)
