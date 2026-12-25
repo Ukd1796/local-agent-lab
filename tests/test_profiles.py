@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 from local_agent_lab import profiles
 from local_agent_lab.profiles import ProfileError
-from local_agent_lab.scaffolds import REGISTRY, ScaffoldError, ScaffoldSet, apply_changes, parse_changes
+from local_agent_lab.scaffolds import (
+    REGISTRY, ScaffoldError, ScaffoldSet, apply_changes, join_scaffolds_flag, parse_changes,
+)
 from tests.test_tool_dispatch import settings
 
 
@@ -21,6 +23,12 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(
             apply_changes(["task_state", "research_state"], parse_changes("+edit_hints,-research_state")),
             ["task_state", "edit_hints"],
+        )
+
+    def test_a_removal_after_the_scaffolds_flag_is_not_read_as_a_flag(self):
+        self.assertEqual(
+            join_scaffolds_flag(["--profile", "full", "--scaffolds", "-research_state", "--no-think"]),
+            ["--profile", "full", "--scaffolds=-research_state", "--no-think"],
         )
 
     def test_mixing_plain_and_signed_entries_is_rejected(self):
@@ -105,10 +113,12 @@ class ProfileTests(unittest.TestCase):
             "badscaffold": ('scaffolds = ["+nope"]\n', None),
             "needs": ('scaffolds = ["completion_check"]\n', None),
             "dup": ('name = "full"\n', None),
+            "badprompt": ('[prompts]\n"completion_check.missing_files" = "x"\n', None),
         }
         expected = {
             "cycle": "extends cycle", "badkey": "unknown key", "badsetting": "between 1 and 20",
             "badscaffold": "Unknown scaffold", "needs": "requires task_state", "dup": "defined twice",
+            "badprompt": "belongs to scaffold completion_check, which is not enabled",
         }
         for name, (text, partner) in cases.items():
             with self.subTest(name=name):

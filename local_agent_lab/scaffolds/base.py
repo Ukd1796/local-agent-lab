@@ -2,8 +2,9 @@
 
 A scaffold is one self-contained piece of help for the model, such as a task-state ledger, a
 completion reminder or an edit guard. The base harness runs without any; a profile chooses
-which to enable. Each scaffold owns its prompt text, its messages, its trace fields and its
-options, so turning it off removes all of them. Every hook is optional.
+which to enable. Each scaffold owns its prompt text (``local_agent_lab/prompts/<name>.toml``,
+read through ``ctx.prompts``), its trace fields and its options, so turning it off removes all
+of them. Every hook is optional.
 """
 
 from __future__ import annotations
@@ -13,20 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
+from ..prompts import PromptLibrary
+
 if TYPE_CHECKING:
     from ..config import Settings
     from ..models import ModelClient
     from ..tools.interface import ToolInterface
     from ..trace import RunTrace
-
-
-@dataclass(frozen=True)
-class PromptFragment:
-    """A piece of system-prompt text placed in a section, ordered by ``order`` within it."""
-
-    section: str
-    order: int
-    text: str
 
 
 @dataclass
@@ -63,6 +57,8 @@ class TurnContext:
     show_context: Callable[[list[dict[str, Any]]], None] | None = None
     bound_result: Callable[[str], str] = lambda result: result
     is_truncated: Callable[[str], bool] = lambda result: False
+    #: The prompt library for this agent: ``ctx.prompts.text("<owner>.<key>", **values)``.
+    prompts: PromptLibrary = field(default_factory=PromptLibrary.default)
     #: Request messages for this turn (system prompt first; the runtime appends to it).
     messages: list[dict[str, Any]] = field(default_factory=list)
     #: Shared per-turn data, such as ``files_to_modify`` published by the task_state scaffold.
@@ -137,17 +133,13 @@ class Scaffold:
         """The option values in use (recorded in provenance)."""
         return {}
 
-    def prompt_fragments(self, settings: Settings) -> list[PromptFragment]:
-        """System-prompt text this scaffold contributes."""
-        return []
+    def uses_system_prompt(self) -> bool:
+        """Whether this scaffold's ``[system.*]`` fragments go into the system prompt."""
+        return True
 
-    def prompts(self) -> dict[str, str]:
-        """Other prompt texts this scaffold sends (fingerprinted in provenance)."""
+    def artifacts(self) -> dict[str, Any]:
+        """Other model-facing data that isn't prompt text, such as a JSON schema (fingerprinted)."""
         return {}
-
-    def tool_text(self) -> set[str]:
-        """Tags of the optional tool-description text this scaffold turns on (see tools/dispatcher.py)."""
-        return set()
 
     async def start_turn(self, ctx: TurnContext) -> None:
         """Before the model is called: add messages, publish shared state or end the turn early."""

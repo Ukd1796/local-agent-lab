@@ -10,6 +10,7 @@ import math
 import operator
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -124,13 +125,22 @@ def _calculate(node: ast.AST, depth: int = 0) -> int | float:
     return value
 
 
+@dataclass(frozen=True)
+class PromptRef:
+    """A tool-description part taken from the prompt library while its scaffold is enabled."""
+
+    id: str
+
+
 class ToolDispatcher:
     """Registers tool descriptions and routes model tool calls to their handlers."""
 
     def __init__(self, settings: Settings, *, workspace_access: bool = False) -> None:
         self.settings = settings
         self.workspace_access = workspace_access
-        self.tool_text: set[str] = set()
+        # Set by the agent from its scaffolds (see set_scaffold_tools).
+        self.enabled_scaffolds: set[str] = set()
+        self.tool_texts: dict[str, str] = {}
         self.filesystem = WorkspaceFiles(settings.workspace_root)
         self._tools: dict[str, dict[str, Any]] = {}
         self.register_tool(
@@ -215,8 +225,8 @@ class ToolDispatcher:
             name="write_file",
             description=[
                 "Create a new UTF-8 text file under the workspace root. Use only when the user asks to create or change files. ",
-                ("overwrite_guard", "An existing file is refused unless overwrite is true; to change part of an existing file, use edit_file. "),
-                ("compile_guard", "Python files must remain valid Python. "),
+                PromptRef("overwrite_guard.tool.write_file"),
+                PromptRef("compile_guard.tool.write_file"),
                 "Report every modified path.",
             ],
             parameters={"type": "object", "properties": {
@@ -234,9 +244,9 @@ class ToolDispatcher:
             name="edit_file",
             description=[
                 "Replace one exact text block in an existing workspace file. The old_text must match exactly once; otherwise no change is made",
-                ("edit_hints", " and the error shows the closest matching lines to copy from"),
+                PromptRef("edit_hints.tool.edit_file"),
                 ". To add code, use nearby existing lines as old_text and repeat them in new_text with the addition. ",
-                ("compile_guard", "Python files must remain valid Python. "),
+                PromptRef("compile_guard.tool.edit_file"),
                 "Use this for focused changes after reading the file.",
             ],
             parameters={"type": "object", "properties": {
@@ -271,7 +281,7 @@ class ToolDispatcher:
         self,
         *,
         name: str,
-        description: str | list[str | tuple[str, str]],
+        description: str | list[str | PromptRef],
         parameters: dict[str, Any],
         handler: Callable[[dict[str, Any]], Any],
         workspace_only: bool = False,
@@ -279,9 +289,10 @@ class ToolDispatcher:
     ) -> None:
         """Register another tool so the model can select it by name and description.
 
-        ``description`` may be a list of parts; a ``(tag, text)`` part, and each entry of
-        ``optional_properties[tag]``, is included only while a scaffold enables ``tag``
-        (see ``set_tool_text``). This lets a guard scaffold own the sentences describing it.
+        ``description`` may be a list of parts. A ``PromptRef`` part is a scaffold's prompt text
+        (``<scaffold>.tool.<key>`` in local_agent_lab/prompts/), shown only while that scaffold is
+        enabled; ``optional_properties[<scaffold>]`` parameters likewise. This lets a guard own
+        the sentences and parameters that describe it.
         """
         if not name or name in self._tools:
             raise ValueError(f"Tool name is empty or already registered: {name!r}")
@@ -293,23 +304,21 @@ class ToolDispatcher:
             "workspace_only": workspace_only,
         }
 
-    def set_tool_text(self, tags: set[str]) -> None:
-        """Choose which tagged description parts and properties are shown (from the enabled scaffolds)."""
-        self.tool_text = set(tags)
+    def set_scaffold_tools(self, scaffolds: set[str], texts: dict[str, str]) -> None:
+        """The enabled scaffolds and their tool texts (by prompt ID), which decide the optional parts."""
+        self.enabled_scaffolds, self.tool_texts = set(scaffolds), dict(texts)
 
     def _definition(self, name: str) -> ToolDefinition:
         tool = self._tools[name]
         description = tool["description"]
         if not isinstance(description, str):
             description = "".join(
-                part if isinstance(part, str) else part[1]
-                for part in description
-                if isinstance(part, str) or part[0] in self.tool_text
+                part if isinstance(part, str) else self.tool_texts.get(part.id, "") for part in description
             )
         parameters = tool["parameters"]
         extra = {
             key: schema
-            for tag, properties in tool["optional_properties"].items() if tag in self.tool_text
+            for scaffold, properties in tool["optional_properties"].items() if scaffold in self.enabled_scaffolds
             for key, schema in properties.items()
         }
         if extra:

@@ -10,11 +10,10 @@ from typing import Any, Callable
 from .. import provenance
 from ..config import Settings
 from ..models import ModelClient
-from ..scaffolds.base import PromptFragment, TurnContext
+from ..scaffolds.base import TurnContext
 from ..scaffolds.registry import ScaffoldSet
 from ..tools.interface import ToolInterface
 from ..trace import RunTrace
-from .prompt import BASE_FRAGMENTS, assemble_prompt
 from .runtime import Runtime
 
 
@@ -51,10 +50,10 @@ class Agent:
         self.ollama = ollama
         self.history: list[list[dict[str, Any]]] = []
         self.scaffolds = scaffolds if scaffolds is not None else ScaffoldSet([], {"name": "minimal"})
-        self.base_fragments: list[PromptFragment] = list(BASE_FRAGMENTS)
-        set_tool_text = getattr(dispatcher, "set_tool_text", None)
-        if callable(set_tool_text):
-            set_tool_text(self.scaffolds.tool_text())
+        self.prompts = self.scaffolds.library
+        configure = getattr(dispatcher, "set_scaffold_tools", None)
+        if callable(configure):
+            configure(set(self.scaffolds.names), self.prompts.tool_texts())
         # Caller-defined labels recorded in each trace's run_context (e.g. an experiment variant).
         self.harness_options: dict[str, Any] = {}
         self.last_context: tuple[list[dict[str, Any]], list[Any] | None, int, int | None] | None = None
@@ -113,8 +112,8 @@ class Agent:
         return TurnResult(answer, called_tools, tool_results, trace)
 
     def system_prompt(self) -> str:
-        """The base prompt plus every enabled scaffold's fragments."""
-        return assemble_prompt(self.base_fragments + self.scaffolds.prompt_fragments(self.settings))
+        """The base prompt plus every enabled scaffold's fragments (see local_agent_lab/prompts/)."""
+        return self.scaffolds.system_prompt()
 
     def run_context(self) -> dict[str, Any]:
         """Fingerprint of the code, prompts, tools, model, settings and scaffolds behind a turn."""
@@ -134,7 +133,7 @@ class Agent:
     def _system_message(self) -> dict[str, str]:
         content = self.system_prompt()
         if not getattr(self.tools, "workspace_access", False):
-            content += " Workspace access was not granted, so do not claim to have inspected local files."
+            content += self.prompts.text("base.no_workspace_access")
         return {"role": "system", "content": content}
 
     def _context_messages(self) -> list[dict[str, Any]]:
@@ -152,17 +151,19 @@ class Agent:
             "System prompt": [], "Task State": [], "Research State": [], "History": [],
             "Tool results": [], "Current message": [],
         }
+        # Recognise scaffold messages by the fixed text before their first placeholder.
+        prefixes = [
+            (self.prompts.raw(prompt_id).split("$", 1)[0], group)
+            for prompt_id, group in (
+                ("task_state.state_message", "Task State"),
+                ("research_state.state_message", "Research State"),
+                ("workspace_inventory.inventory", "Tool results"),
+            )
+        ]
         for index, message in enumerate(messages):
             if message.get("role") == "system":
                 body = str(message.get("content", ""))
-                if body.startswith("Persistent Task State"):
-                    group = "Task State"
-                elif body.startswith("Research Evidence State"):
-                    group = "Research State"
-                elif body.startswith("Fresh workspace inventory"):
-                    group = "Tool results"
-                else:
-                    group = "System prompt"
+                group = next((name for prefix, name in prefixes if prefix and body.startswith(prefix)), "System prompt")
             elif index == current_user_index:
                 group = "Current message"
             elif message.get("role") == "tool":
@@ -232,6 +233,7 @@ class Agent:
             show_context=self._show_state_update_context,
             bound_result=self.runtime._tool_result_for_model,
             is_truncated=Runtime._is_truncated_tool_result,
+            prompts=self.prompts,
         )
         ctx.messages.append(self._system_message())
         await self.scaffolds.start_turn(ctx)

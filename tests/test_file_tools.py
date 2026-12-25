@@ -136,11 +136,12 @@ class FileToolGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("No similar block was found", hinted["error"])
 
     def test_guard_text_appears_in_tool_descriptions_only_when_enabled(self):
-        def describe(tags):
-            self.dispatcher.set_tool_text(tags)
+        def describe(names):
+            built = ScaffoldSet.build(names)
+            self.dispatcher.set_scaffold_tools(set(built.names), built.library.tool_texts())
             return {tool.name: tool for tool in self.dispatcher.list_tools()}
 
-        plain, guarded = describe(set()), describe(ScaffoldSet.build(GUARDS).tool_text())
+        plain, guarded = describe([]), describe(GUARDS)
         self.assertNotIn("overwrite", plain["write_file"].parameters["properties"])
         self.assertIn("overwrite", guarded["write_file"].parameters["properties"])
         self.assertNotIn("valid Python", plain["edit_file"].description)

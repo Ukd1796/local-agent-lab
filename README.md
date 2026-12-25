@@ -54,7 +54,7 @@ Chat with the agent. The default profile is `minimal`, the bare harness; `full` 
 ```
 
 Run one task as an experiment. Choose the profile with `--profile`, adjust it with `--scaffolds
-"-completion_check"`, and set the context window with `--num-ctx` (`4k`, `8k`, `16k`, `32k`, `40k` or a token
+-reading_strategy` (or `+name`), and set the context window with `--num-ctx` (`4k`, `8k`, `16k`, `32k`, `40k` or a token
 count).
 
 ```bash
@@ -70,6 +70,10 @@ Make a profile for your model, and it is picked automatically whenever that mode
 .venv/bin/agent-lab profiles
 ```
 
+All text sent to the model is in `local_agent_lab/prompts/*.toml`, by ID. A profile can replace any of it in a
+`[prompts]` table, so wording is tested just like scaffolds. `agent-lab prompt show --profile full` prints
+the prompt a profile sends, and `agent-lab prompt diff A B` shows how two profiles differ.
+
 Results are written to `experiment_runs/<run_id>/`. Add `--judge openai` for the LLM judge.
 
 **Note:** experiment workspaces are built from the last commit (`HEAD`), so commit your changes before you
@@ -77,8 +81,8 @@ run tasks against them.
 
 ## Documentation
 
-- [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md): the base harness, each scaffold, profiles, and how to write a
-  scaffold.
+- [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md): the base harness, each scaffold, profiles, prompt text and
+  overrides, and how to write a scaffold.
 - [docs/USAGE.md](docs/USAGE.md): setup, the agent CLI, tools, standalone evaluation, examples and
   troubleshooting.
 - [docs/GUIDE.md](docs/GUIDE.md): architecture, the request lifecycle, data and permissions, and the

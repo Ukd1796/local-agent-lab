@@ -10,12 +10,6 @@ from .base import Scaffold, TurnContext
 
 WORKSPACE_FILE_RE = re.compile(r"\b[\w./-]+\.(?:py|toml|md|json|yaml|yml|txt)\b", re.IGNORECASE)
 NO_ACCESS_ANSWER = "I couldn't verify this workspace-specific answer because workspace access wasn't granted."
-VERIFICATION_MESSAGE = (
-    "Workspace verification is required for this request. Use the available workspace tools and "
-    "successfully read the relevant source before answering. Base claims about the workspace on "
-    "what the read source supports. If inspection is incomplete or a claim is unsupported, say so "
-    "instead of guessing. The harness will attach the inspected source path and line range."
-)
 
 
 def requires_workspace_evidence(prompt: str, objective: str = "") -> bool:
@@ -62,7 +56,7 @@ class WorkspaceEvidenceScaffold(Scaffold):
         if not ctx.workspace_access:
             ctx.end_turn(NO_ACCESS_ANSWER)
             return
-        ctx.add_system_message(VERIFICATION_MESSAGE)
+        ctx.add_system_message(ctx.prompts.text("workspace_evidence.verification"))
         ctx.defer_answer = True
 
     def finish_turn(self, ctx: TurnContext, answer: str) -> str:
@@ -93,6 +87,6 @@ class WorkspaceInventoryScaffold(Scaffold):
             ctx.on_event("tool_end", "workspace inventory")
         if inventory is not None:
             ctx.trace.record_workspace_inventory(inventory)
-            ctx.add_system_message(
-                "Fresh workspace inventory collected before this request:\n" + json.dumps(inventory, ensure_ascii=False)
-            )
+            ctx.add_system_message(ctx.prompts.text(
+                "workspace_inventory.inventory", inventory=json.dumps(inventory, ensure_ascii=False),
+            ))

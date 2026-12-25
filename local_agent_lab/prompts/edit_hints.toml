@@ -1,0 +1,14 @@
+# edit_hints: its edit_file description fragment and the hints added to a mismatch error.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[tool]
+edit_file = " and the error shows the closest matching lines to copy from"
+
+[text]
+multiple = "old_text matches $count places (starting at lines $lines). Include more surrounding lines so it matches exactly once."
+no_similar = "No similar block was found. Read the relevant line range again and copy old_text exactly."
+closest = '''
+No exact match. Closest block is lines $start-$end. $reason Copy old_text exactly from these lines (line-number prefixes are not part of the file):
+$excerpt'''
+whitespace_only = "It differs only in indentation or whitespace."
+similarity = "Similarity $percent."

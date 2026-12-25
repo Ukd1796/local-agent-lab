@@ -23,7 +23,8 @@ The project is an early prototype. Interfaces may change; open an issue before s
 4. **Add a scaffold** (see [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md)). It should be off by default, own all of
    its prompt text and trace fields, and come with tests for it alone. Show a run on at least one task with
    and without it, for example `--profile full --scaffolds -your_scaffold`.
-5. **Share a profile** that works well for a model. Add it to `profiles/` with the runs that support it.
+5. **Share a profile** that works well for a model, including any `[prompts]` wording changes. Add it to
+   `profiles/` with the runs that support it, and include `agent-lab prompt diff full <your-profile>` in the PR.
 6. **Improve the base harness or the evaluator.** Keep each change small and measurable.
    `tests/test_golden_behaviour.py` must keep passing; re-record it with `UPDATE_GOLDEN=1` only for an
    intended change, and say so in the PR.

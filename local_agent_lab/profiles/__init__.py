@@ -14,6 +14,8 @@ may be separated by the OS path separator). A file is registered by being there.
     think = false
     [scaffold_options.completion_check]
     max_nudges = 3
+    [prompts]                             # replace any prompt text by ID (see `agent-lab prompt list`)
+    "completion_check.missing_files" = "You stopped before editing $files. Edit them now."
 
 Which profile applies: ``--profile NAME`` if given, else the one profile whose ``models``
 pattern matches the model, else ``minimal``.
@@ -35,7 +37,7 @@ from ..scaffolds.registry import REGISTRY, ScaffoldError, ScaffoldSet, apply_cha
 BUILTIN_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = AGENT_DIR / "profiles"
 DEFAULT_PROFILE = "minimal"
-TOP_LEVEL_KEYS = {"name", "description", "extends", "models", "scaffolds", "settings", "scaffold_options"}
+TOP_LEVEL_KEYS = {"name", "description", "extends", "models", "scaffolds", "settings", "scaffold_options", "prompts"}
 
 
 def _int_in(low: int, high: int):
@@ -79,6 +81,7 @@ class Profile:
     scaffolds: tuple[str, ...] | None = None
     settings: dict[str, Any] = field(default_factory=dict)
     scaffold_options: dict[str, dict[str, Any]] = field(default_factory=dict)
+    prompts: dict[str, str] = field(default_factory=dict)
 
     @property
     def builtin(self) -> bool:
@@ -97,6 +100,7 @@ class ResolvedProfile:
     scaffolds: tuple[str, ...]
     settings: dict[str, Any]
     scaffold_options: dict[str, dict[str, Any]]
+    prompts: dict[str, str] = field(default_factory=dict)
     selected_by: str = "default"
 
     def to_dict(self) -> dict[str, Any]:
@@ -107,6 +111,7 @@ class ResolvedProfile:
             "scaffolds": list(self.scaffolds),
             "settings": self.settings,
             "scaffold_options": self.scaffold_options,
+            "prompts": self.prompts,
         }
         return {
             **body,
@@ -116,7 +121,7 @@ class ResolvedProfile:
         }
 
     def build_scaffolds(self) -> ScaffoldSet:
-        return ScaffoldSet.build(list(self.scaffolds), self.scaffold_options, profile=self.to_dict())
+        return ScaffoldSet.build(list(self.scaffolds), self.scaffold_options, profile=self.to_dict(), prompts=self.prompts)
 
     def apply_settings(self, settings: Settings, **explicit: Any) -> Settings:
         """Apply this profile's settings; ``explicit`` values (from command-line flags) win."""
@@ -132,7 +137,12 @@ class ResolvedProfile:
             scaffolds = tuple(apply_changes(list(self.scaffolds), changes))
         except ScaffoldError as exc:
             raise ProfileError(str(exc)) from None
-        return replace(self, scaffolds=scaffolds, name=f"{self.name}{''.join(' ' + c.strip() for c in changes)}")
+        changed = replace(self, scaffolds=scaffolds, name=f"{self.name}{''.join(' ' + c.strip() for c in changes)}")
+        try:
+            changed.build_scaffolds()
+        except ScaffoldError as exc:
+            raise ProfileError(f"Profile {self.name!r} with {', '.join(changes)}: {exc}") from None
+        return changed
 
 
 def profile_dirs() -> list[Path]:
@@ -171,13 +181,16 @@ def _parse(path: Path) -> Profile:
     models = data.get("models", [])
     if not isinstance(models, list) or not all(isinstance(item, str) and item for item in models):
         raise ProfileError(f"{path}: models must be a list of model names or glob patterns")
+    prompts = data.get("prompts", {})
+    if not isinstance(prompts, dict) or not all(isinstance(value, str) for value in prompts.values()):
+        raise ProfileError(f"{path}: [prompts] maps prompt IDs to replacement text")
     extends = data.get("extends")
     if extends is not None and not isinstance(extends, str):
         raise ProfileError(f"{path}: extends must be a profile name")
     return Profile(
         name=name, source=path, description=str(data.get("description", "")), extends=extends,
         models=tuple(models), scaffolds=tuple(scaffolds) if scaffolds is not None else None,
-        settings=checked, scaffold_options=options,
+        settings=checked, scaffold_options=options, prompts=prompts,
     )
 
 
@@ -218,6 +231,7 @@ def resolve(name: str, profiles: dict[str, Profile] | None = None, *, selected_b
     scaffolds: list[str] = []
     settings: dict[str, Any] = {}
     options: dict[str, dict[str, Any]] = {}
+    prompts: dict[str, str] = {}
     for profile in reversed(chain):  # Root first, the named profile last.
         try:
             if profile.scaffolds is not None:
@@ -227,11 +241,12 @@ def resolve(name: str, profiles: dict[str, Profile] | None = None, *, selected_b
         settings.update(profile.settings)
         for scaffold, values in profile.scaffold_options.items():
             options.setdefault(scaffold, {}).update(values)
+        prompts.update(profile.prompts)
     top = chain[0]
     resolved = ResolvedProfile(
         name=top.name, source=top.source, description=top.description,
         chain=tuple(item.name for item in chain), models=top.models, scaffolds=tuple(scaffolds),
-        settings=settings, scaffold_options=options, selected_by=selected_by,
+        settings=settings, scaffold_options=options, prompts=prompts, selected_by=selected_by,
     )
     try:
         resolved.build_scaffolds()  # Checks requirements and options now, not mid-run.
@@ -276,4 +291,8 @@ models = [{model_list}]
 
 # [scaffold_options.completion_check]
 # max_nudges = 2
+
+# Replace prompt text by ID; `agent-lab prompt list` shows the IDs and their placeholders.
+# [prompts]
+# "completion_check.missing_files" = "You stopped before editing $files. Edit them now with edit_file."
 '''

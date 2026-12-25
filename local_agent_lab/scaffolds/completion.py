@@ -11,6 +11,7 @@ import ast
 from pathlib import PurePosixPath
 from typing import Any
 
+from ..prompts import PromptLibrary
 from .base import Scaffold, TurnContext
 
 
@@ -54,13 +55,7 @@ class CompletionCheckScaffold(Scaffold):
             return None
         return {
             "event": {"missing_files": missing},
-            "nudge": (
-                "Task State lists files to modify that have not been changed in this turn: "
-                + ", ".join(missing)
-                + ". Your last reply described work without applying it. Apply the remaining changes now with "
-                "edit_file (or write_file for a new file), then give your final answer. If a listed file needs "
-                "no change, say why in the final answer."
-            ),
+            "nudge": ctx.prompts.text("completion_check.missing_files", files=", ".join(missing)),
         }
 
     def check_final(self, ctx: TurnContext, draft: str, nudges_so_far: int) -> str | None:
@@ -195,33 +190,28 @@ class TestAddedCheckScaffold(Scaffold):
         lacking = [item for item in self.status(ctx) if not item["new_tests"]]
         if not lacking:
             return None
-        return {"event": {"missing_files": [], "tests": self._event_items(lacking)}, "nudge": self._nudge(lacking)}
+        return {
+            "event": {"missing_files": [], "tests": self._event_items(lacking)},
+            "nudge": self._nudge(lacking, ctx.prompts),
+        }
 
     def completion_summary(self, ctx: TurnContext) -> tuple[dict[str, Any], bool]:
         tests = self._event_items(self.status(ctx))
         return {"tests": tests}, any(not item["new_tests"] for item in tests)
 
     @staticmethod
-    def _nudge(lacking: list[dict[str, Any]]) -> str:
+    def _nudge(lacking: list[dict[str, Any]], prompts: PromptLibrary) -> str:
         parts = []
         for item in lacking:
             where = (
-                "Test classes in this file: "
-                + ", ".join(f"{name} (ends at line {end})" for name, end in item["classes"])
-                + ". unittest only runs methods whose names start with `test` inside a class that subclasses "
-                "unittest.TestCase; helper classes and nested functions are not collected, and a repeated "
-                "method name replaces the earlier test."
-                if item["classes"] else
-                "Tests are collected from top-level functions whose names start with `test`; nested "
-                "functions are not collected, and a repeated name replaces the earlier test."
+                prompts.text(
+                    "test_added_check.with_classes",
+                    classes=", ".join(f"{name} (ends at line {end})" for name, end in item["classes"]),
+                )
+                if item["classes"] else prompts.text("test_added_check.without_classes")
             )
-            parts.append(
-                f"{item['path']} was edited but no new test will be collected "
-                f"(collected tests before: {item['tests_before']}, after: {item['tests_after']}). {where}"
-            )
-        return (
-            " ".join(parts)
-            + " Add the new test where it will be collected: use read_file with start_line/end_line near the "
-            "end of the right class (or search_files for it) to see its last lines, then edit_file anchored on "
-            "those lines. If no new test is needed, say why in the final answer."
-        )
+            parts.append(prompts.text(
+                "test_added_check.item",
+                path=item["path"], before=item["tests_before"], after=item["tests_after"], where=where,
+            ))
+        return " ".join(parts) + prompts.text("test_added_check.suffix")

@@ -31,7 +31,7 @@ from local_agent_lab.evaluation import (  # noqa: E402
     FinalEnvironment, OpenAIJudge, TestExecution, evaluate, summarize_test_output,
 )
 from local_agent_lab import profiles, provenance  # noqa: E402
-from local_agent_lab.scaffolds import parse_changes  # noqa: E402
+from local_agent_lab.scaffolds import join_scaffolds_flag, parse_changes  # noqa: E402
 from local_agent_lab.core.agent import Agent  # noqa: E402
 from local_agent_lab.config import NUM_CTX_PRESETS, Settings, parse_num_ctx  # noqa: E402
 from local_agent_lab.models import LocalOllama  # noqa: E402
@@ -417,7 +417,7 @@ def main(argv: list[str] | None = None) -> None:
         "--judge", choices=("none", "openai"), default="none",
         help="Optionally assess each task trajectory with GPT-4o mini (requires OPENAI_API_KEY).",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(join_scaffolds_flag(sys.argv[1:] if argv is None else argv))
     if args.task_id and args.tasks is not None:
         parser.error("--task-id and --tasks cannot be used together")
     if not DATASET_PATH.is_file():

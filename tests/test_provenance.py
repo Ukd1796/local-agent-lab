@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from local_agent_lab import provenance
-from local_agent_lab.scaffolds import PromptFragment
+from local_agent_lab.scaffolds import REGISTRY, ScaffoldSet
 from tests.test_tool_dispatch import Agent, FakeDispatcher, FakeOllama, response, settings
 
 
@@ -71,16 +71,19 @@ class ProvenanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context["settings"]["ollama_model"], "qwen3:8b")
         self.assertIsInstance(context["settings"]["workspace_root"], str)
         self.assertIn("system_prompt", context["prompt_fingerprints"])
-        self.assertIn("task_state.UPDATE_SYSTEM_PROMPT", context["prompt_fingerprints"])
+        self.assertIn("task_state.update_system", context["prompt_fingerprints"])
+        self.assertIn("task_state.schema", context["prompt_fingerprints"])
+        self.assertEqual(context["harness"]["prompt_overrides"], [])
         self.assertEqual(context["tools"]["names"], [tool.name for tool in agent.dispatcher.list_tools()])
 
-    async def test_prompt_change_changes_fingerprint(self):
-        agent = Agent(settings(), FakeDispatcher(), FakeOllama([]))
-        before = agent.run_context()["prompt_fingerprints"]["system_prompt"]
+    async def test_prompt_override_changes_only_its_fingerprints(self):
+        before = Agent(settings(), FakeDispatcher(), FakeOllama([])).run_context()
+        changed = ScaffoldSet.build(list(REGISTRY), prompts={"base.system.approvals": "- Extra rule."})
+        after = Agent(settings(), FakeDispatcher(), FakeOllama([]), changed).run_context()
 
-        agent.base_fragments.append(PromptFragment("implementation", 99, "- Extra rule."))
-
-        self.assertNotEqual(agent.run_context()["prompt_fingerprints"]["system_prompt"], before)
+        old, new = before["prompt_fingerprints"], after["prompt_fingerprints"]
+        self.assertEqual({key for key in old if old[key] != new[key]}, {"system_prompt", "base.system.approvals"})
+        self.assertEqual(after["harness"]["prompt_overrides"], ["base.system.approvals"])
 
 
 if __name__ == "__main__":

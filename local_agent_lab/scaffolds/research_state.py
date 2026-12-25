@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..prompts import PromptLibrary
 from .base import Scaffold, ToolCall, TurnContext
 
 
@@ -19,8 +20,9 @@ class ResearchState:
 class ResearchStateManager:
     """Keep unverified search candidates with their task until its objective changes."""
 
-    def __init__(self) -> None:
+    def __init__(self, prompts: PromptLibrary | None = None) -> None:
         self.state = ResearchState()
+        self.prompts = prompts or PromptLibrary.default()
 
     def reset(self) -> None:
         self.state = ResearchState()
@@ -49,8 +51,9 @@ class ResearchStateManager:
     def state_message(self) -> dict[str, str]:
         return {
             "role": "system",
-            "content": "Research Evidence State (active task candidates; unverified; separate from conversation history):\n"
-            + json.dumps(asdict(self.state), ensure_ascii=False),
+            "content": self.prompts.text(
+                "research_state.state_message", state=json.dumps(asdict(self.state), ensure_ascii=False),
+            ),
         }
 
 
@@ -65,6 +68,7 @@ class ResearchStateScaffold(Scaffold):
         self.manager = ResearchStateManager()
 
     async def start_turn(self, ctx: TurnContext) -> None:
+        self.manager.prompts = ctx.prompts
         self.manager.set_objective(ctx.state.get("objective") or "")
         ctx.add_system_message(self.manager.state_message()["content"], key="research_state")
 

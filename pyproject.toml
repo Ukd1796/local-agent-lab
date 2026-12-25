@@ -38,3 +38,4 @@ include = ["local_agent_lab*"]
 
 [tool.setuptools.package-data]
 "local_agent_lab.profiles" = ["*.toml"]
+"local_agent_lab.prompts" = ["*.toml"]

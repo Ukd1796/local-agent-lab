@@ -1,0 +1,5 @@
+# workspace_evidence: the message added when a request needs workspace evidence.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+verification = "Workspace verification is required for this request. Use the available workspace tools and successfully read the relevant source before answering. Base claims about the workspace on what the read source supports. If inspection is incomplete or a claim is unsupported, say so instead of guessing. The harness will attach the inspected source path and line range."

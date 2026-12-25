@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..prompts import PromptLibrary
 from ..tools.filesystem import MAX_FILE_BYTES
 from .base import Scaffold, ToolCall, TurnContext
 
@@ -34,7 +35,7 @@ def _existing_text(ctx: TurnContext, relative: str) -> Any:
         return _SKIP
 
 
-def python_error(path: Path, content: str, original: str | None) -> str | None:
+def python_error(path: Path, content: str, original: str | None, prompts: PromptLibrary | None = None) -> str | None:
     """Why ``content`` would leave a previously valid Python file uncompilable, or None.
 
     compile() (not ast.parse) is used because some errors, such as `continue` outside a
@@ -51,24 +52,21 @@ def python_error(path: Path, content: str, original: str | None) -> str | None:
         compile(content, path.name, "exec", dont_inherit=True)
     except SyntaxError as exc:
         source_line = (exc.text or "").rstrip("\n")
-        return (
-            f"the result would not be valid Python (line {exc.lineno}: {exc.msg}: {source_line!r}); "
-            "no changes made. Fix the replacement text, keeping the surrounding indentation."
+        return (prompts or PromptLibrary.default()).text(
+            "compile_guard.error", line=exc.lineno, message=exc.msg, source=repr(source_line),
         )
     return None
 
 
-def mismatch_hint(content: str, old_text: str, occurrences: int) -> str:
+def mismatch_hint(content: str, old_text: str, occurrences: int, prompts: PromptLibrary | None = None) -> str:
     """Explain an edit_file mismatch so the model can correct old_text instead of guessing."""
+    prompts = prompts or PromptLibrary.default()
     if occurrences > 1:
         starts, index = [], content.find(old_text)
         while index != -1 and len(starts) < 10:
             starts.append(content.count("\n", 0, index) + 1)
             index = content.find(old_text, index + 1)
-        return (
-            f"old_text matches {occurrences} places (starting at lines {', '.join(map(str, starts))}). "
-            "Include more surrounding lines so it matches exactly once."
-        )
+        return prompts.text("edit_hints.multiple", count=occurrences, lines=", ".join(map(str, starts)))
     lines = content.splitlines()
     target = old_text.splitlines() or [old_text]
     size = len(target)
@@ -81,25 +79,22 @@ def mismatch_hint(content: str, old_text: str, occurrences: int) -> str:
         if (ratio := matcher.ratio()) > best_ratio:
             best_ratio, best_start = ratio, start
     if best_ratio < 0.5:
-        return "No similar block was found. Read the relevant line range again and copy old_text exactly."
+        return prompts.text("edit_hints.no_similar")
     window_lines = lines[best_start:best_start + size]
     whitespace_only = [line.strip() for line in window_lines] == [line.strip() for line in target]
     excerpt = "\n".join(f"{best_start + offset + 1}: {line}" for offset, line in enumerate(window_lines))
     if len(excerpt) > 1_500:
         excerpt = excerpt[:1_500] + "\n[... excerpt truncated ...]"
-    reason = "It differs only in indentation or whitespace." if whitespace_only else f"Similarity {best_ratio:.0%}."
-    return (
-        f"No exact match. Closest block is lines {best_start + 1}-{best_start + size}. {reason} "
-        "Copy old_text exactly from these lines (line-number prefixes are not part of the file):\n" + excerpt
+    reason = (
+        prompts.text("edit_hints.whitespace_only") if whitespace_only
+        else prompts.text("edit_hints.similarity", percent=f"{best_ratio:.0%}")
     )
+    return prompts.text("edit_hints.closest", start=best_start + 1, end=best_start + size, reason=reason, excerpt=excerpt)
 
 
 class OverwriteGuardScaffold(Scaffold):
     name = "overwrite_guard"
     summary = "write_file refuses to replace an existing file unless overwrite=true, steering the model to edit_file."
-
-    def tool_text(self) -> set[str]:
-        return {self.name}
 
     async def before_tool(self, ctx: TurnContext, call: ToolCall) -> str | None:
         arguments = call.arguments
@@ -111,18 +106,14 @@ class OverwriteGuardScaffold(Scaffold):
         original = _existing_text(ctx, relative)
         if original is _SKIP or original is None:
             return None
-        return _tool_error("write_file", (
-            f"{Path(relative).as_posix()} already exists ({len(original.splitlines())} lines); no changes made. "
-            "Use edit_file to change part of it. Pass overwrite=true only to replace the entire file."
+        return _tool_error("write_file", ctx.prompts.text(
+            "overwrite_guard.error", path=Path(relative).as_posix(), lines=len(original.splitlines()),
         ))
 
 
 class CompileGuardScaffold(Scaffold):
     name = "compile_guard"
     summary = "Rejects an edit_file or write_file that would leave a valid Python file uncompilable."
-
-    def tool_text(self) -> set[str]:
-        return {self.name}
 
     async def before_tool(self, ctx: TurnContext, call: ToolCall) -> str | None:
         arguments = call.arguments
@@ -145,7 +136,7 @@ class CompileGuardScaffold(Scaffold):
                 return None
         if len(content.encode("utf-8")) > MAX_FILE_BYTES:
             return None  # The tool reports the size limit first.
-        error = python_error(Path(relative), content, original)
+        error = python_error(Path(relative), content, original, ctx.prompts)
         return _tool_error(call.name, error) if error else None
 
 
@@ -156,9 +147,6 @@ class EditHintsScaffold(Scaffold):
         "(with line numbers) to the error."
     )
     PREFIX = "edit_file failed: ValueError: Expected exactly one matching block, found "
-
-    def tool_text(self) -> set[str]:
-        return {self.name}
 
     def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
         payload = call.payload()
@@ -172,4 +160,4 @@ class EditHintsScaffold(Scaffold):
         old_text = call.arguments.get("old_text")
         if content is _SKIP or content is None or not isinstance(old_text, str):
             return
-        call.result = json.dumps({"error": f"{error} {mismatch_hint(content, old_text, occurrences)}"}, ensure_ascii=False)
+        call.result = json.dumps({"error": f"{error} {mismatch_hint(content, old_text, occurrences, ctx.prompts)}"}, ensure_ascii=False)

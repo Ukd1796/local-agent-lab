@@ -88,7 +88,7 @@ then `.env` and the defaults.
 ```bash
 agent-lab profiles                      # list profiles, their models and scaffolds
 agent-lab profiles show qwen3-14b       # the fully resolved profile
-agent-lab --profile full --scaffolds -research_state          # chat
+agent-lab --profile full --scaffolds -research_state          # chat without one scaffold
 agent-lab experiment --task-id research-state-malformed-results --models qwen3:14b   # uses qwen3-14b
 ```
 
@@ -96,24 +96,73 @@ Every trace's `run_context.harness` and every experiment `report.json` record:
 - the profile (name, source, `extends` chain, resolved scaffolds, settings, options and a fingerprint);
 - how it was selected (`flag`, `model:<name>` or `default`).
 
+## Prompt text
+
+All text the harness sends to the model is in `local_agent_lab/prompts/`, one TOML file per owner (`base.toml`
+or `<scaffold>.toml`). It covers the system prompt, injected messages, reminders, guard errors and tool-description
+sentences. Each text has an ID:
+
+| ID | What it is |
+|---|---|
+| `base.intro`, `base.section.<name>` | the system prompt's opening and section titles |
+| `<owner>.system.<key>` | a system-prompt bullet, placed with `after` / `before` another bullet's ID |
+| `<owner>.<key>` | a message, reminder or error, e.g. `completion_check.missing_files` |
+| `<owner>.tool.<key>` | a tool-description sentence, shown while that scaffold is on |
+
+Texts are templates: the harness fills in `$name` placeholders (`$files`, `$path`, ...), and `$$` is a literal
+dollar sign. A scaffold's bullets are only placed in the system prompt while it is on, and a scaffold reads
+its other texts through `ctx.prompts.text("<id>", name=value)`.
+
+**Changing wording for a model:** override any ID in a profile:
+
+```toml
+[prompts]
+"completion_check.missing_files" = "You stopped before editing $files. Edit them now with edit_file, then answer."
+"base.system.approvals" = """- Treat "yes" or "do that" as approval of your last proposal only."""
+```
+
+An override is rejected if:
+- its ID is unknown;
+- it belongs to a scaffold the profile doesn't enable;
+- it uses a placeholder the default doesn't have.
+
+It may leave placeholders out. Overrides follow `extends`, go into the profile fingerprint, and are listed in
+`run_context.harness.prompt_overrides`. Every text also gets its own fingerprint in
+`run_context.prompt_fingerprints`, so you can see exactly which text changed between two runs.
+
+```bash
+agent-lab prompt list --profile full          # IDs, placeholders, and which are overridden
+agent-lab prompt show --profile full          # the system prompt labelled by bullet, then every other text
+agent-lab prompt show --id base.tool_limit    # one template
+agent-lab prompt diff full my-profile         # how two profiles' text differs
+```
+
+`reading_strategy` also has the options `prompt` and `follow_ups`, so its system-prompt bullets and its
+truncation follow-ups can be switched off separately.
+
 ## Measuring a scaffold
 
 Change one thing at a time, and repeat. Local models are not deterministic.
 
 ```bash
 agent-lab experiment --task-id research-state-malformed-results --models qwen3:8b --profile full
-agent-lab experiment --task-id research-state-malformed-results --models qwen3:8b --profile full --scaffolds -completion_check
+agent-lab experiment --task-id research-state-malformed-results --models qwen3:8b --profile full --scaffolds -test_added_check,-completion_check
 ```
+
+A scaffold that others depend on can only be removed together with them; here, `test_added_check` needs
+`completion_check`. To test wording rather than whether a scaffold is on at all, compare two profiles that
+differ only in `[prompts]`.
 
 ## Writing a scaffold
 
 Subclass `Scaffold` (`local_agent_lab/scaffolds/base.py`), override only the hooks you need, and add the
 class to `REGISTRY` in `local_agent_lab/scaffolds/registry.py`. Its position there is the order its hooks run
-in.
+in. Put its text in `local_agent_lab/prompts/<name>.toml`, not in the Python code. Any `[system.*]` bullets
+there go into the system prompt automatically while it is on; return `False` from `uses_system_prompt()` to
+leave them out.
 
 | Hook | When it runs | Typical use |
 |---|---|---|
-| `prompt_fragments(settings)` | building the system prompt | add a bullet to the `workspace` or `implementation` section |
 | `start_turn(ctx)` | before the first model call | add messages, publish `ctx.state`, or `ctx.end_turn(answer)` |
 | `before_tool(ctx, call)` | before a tool runs | return a result to block or replace the call |
 | `after_tool(ctx, call)` | after a tool runs | observe it, rewrite `call.result`, or `ctx.queue_message(...)` |
@@ -125,7 +174,20 @@ Options are keyword arguments to `__init__` with defaults. Profiles set them in 
 and unknown options are rejected. Scaffolds share data only through `ctx.state`; for example, `task_state`
 publishes `files_to_modify`. Declare a dependency with `requires = ("task_state",)`.
 
-A minimal example, a scaffold that reminds the model to run tests after editing:
+A minimal example, a scaffold that reminds the model to run tests after editing.
+`local_agent_lab/prompts/run_tests_reminder.toml`:
+
+```toml
+[system.run_checks]
+section = "implementation"
+after = "base.system.direct_requests"
+text = "- After changing code, run the relevant tests before you answer."
+
+[text]
+reminder = "You changed $files but did not run a check. Run a relevant test before answering."
+```
+
+And the scaffold:
 
 ```python
 class RunTestsReminderScaffold(Scaffold):
@@ -141,8 +203,8 @@ class RunTestsReminderScaffold(Scaffold):
     def check_final(self, ctx, draft, nudges_so_far):
         if ctx.modified_paths and self.used < self.max_nudges:
             self.used += 1
-            ctx.trace.emit(TraceEventKind.COMPLETION_CHECK, status="nudged", reason="run_tests")
-            return "You changed files but did not run a check. Run a relevant test before answering."
+            ctx.trace.completion_check(status="nudged", reason="run_tests", missing_files=[])
+            return ctx.prompts.text("run_tests_reminder.reminder", files=", ".join(ctx.modified_paths))
         return None
 ```
 

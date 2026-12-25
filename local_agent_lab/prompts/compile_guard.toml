@@ -1,0 +1,9 @@
+# compile_guard: its tool description sentences and its refusal ($source is the offending line, quoted).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[tool]
+write_file = "Python files must remain valid Python. "
+edit_file = "Python files must remain valid Python. "
+
+[text]
+error = "the result would not be valid Python (line $line: $message: $source); no changes made. Fix the replacement text, keeping the surrounding indentation."

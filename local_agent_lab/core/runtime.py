@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..config import Settings
 from ..models import ModelClient, ModelError
+from ..prompts import PromptLibrary
 from ..scaffolds.base import ToolCall, TurnContext
 from ..tools.interface import ToolInterface
 from ..trace import RunTrace
@@ -253,10 +254,7 @@ class Runtime:
 
         final_instruction = {
             "role": "system",
-            "content": (
-                "The tool-call limit has been reached. Answer now using the tool results already provided. "
-                "If a result was truncated, clearly limit claims to the inspected portion and disclose that limitation."
-            ),
+            "content": (ctx.prompts if ctx is not None else PromptLibrary.default()).text("base.tool_limit"),
         }
         messages.append(final_instruction)
         final_message_index = len(messages) - 1
