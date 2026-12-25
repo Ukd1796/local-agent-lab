@@ -8,8 +8,8 @@ default_set = "smoke"
 [repository]
 source = "../.."                 # this repository (relative to this folder)
 commit = "50d4c6194f3b95a0709a78e1feadc6755badca73"
-# Not part of any task: the old task file (its notes would hint at answers), and the lab's golden
-# snapshot tests, which a correct fix to a tool, event or prompt task would fail by design.
+# Not part of any task: the old task file (its notes would hint at answers), and the golden
+# snapshot tests the lab had at this commit, which a correct fix to a tool, event or prompt task would fail by design.
 exclude = ["datasets", "tests/test_golden_behaviour.py", "tests/golden"]
 
 [tests]

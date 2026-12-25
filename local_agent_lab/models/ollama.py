@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -19,11 +20,20 @@ class LocalOllama:
         self.client = AsyncClient(host=settings.ollama_host)
         self.model_digest: str | None = None  # Set by check_model().
         self.model_context_length: int | None = None  # Set by check_model().
+        # What the model file says, set by check_model(): quantisation and default sampling parameters.
+        self.model_details: dict[str, Any] = {}
 
     @property
     def model_name(self) -> str:
         """Configured Ollama model identifier, exposed through ModelClient."""
         return self.settings.ollama_model
+
+    def set_seed(self, seed: int | None) -> None:
+        """Use ``seed`` for every later call (experiments change it per repeat and attempt)."""
+        self.settings = replace(self.settings, seed=seed)
+
+    def _model_options(self) -> dict[str, Any]:
+        return {"num_ctx": self.settings.num_ctx, **self.settings.sampling()}
 
     @staticmethod
     def _format_tools(tools: list[ToolDefinition | dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -72,13 +82,49 @@ class LocalOllama:
     async def _model_context_length(self) -> int | None:
         """The model's maximum context length as reported by Ollama, if available."""
         try:
-            info = getattr(await self.client.show(self.settings.ollama_model), "modelinfo", None) or {}
+            shown = await self.client.show(self.settings.ollama_model)
         except (ResponseError, httpx.HTTPError):
             return None
+        details = getattr(shown, "details", None)
+        self.model_details = {
+            "quantization": getattr(details, "quantization_level", None),
+            "parameter_size": getattr(details, "parameter_size", None),
+            "default_parameters": getattr(shown, "parameters", None),
+        }
+        info = getattr(shown, "modelinfo", None) or {}
         return next(
             (int(value) for key, value in info.items() if key.endswith(".context_length") and isinstance(value, int)),
             None,
         )
+
+    async def server_version(self) -> str | None:
+        """Version of the Ollama server (the Python client has no call for it)."""
+        try:
+            response = await self.client._client.get("/api/version")
+            response.raise_for_status()
+            return response.json().get("version")
+        except (AttributeError, ValueError, httpx.HTTPError):
+            return None
+
+    async def load(self) -> dict[str, Any]:
+        """Load the model with this context window and report how much of it is on the GPU.
+
+        Loading first also keeps the load time out of the first task's timing.
+        """
+        try:
+            await self.client.chat(model=self.settings.ollama_model, messages=[], options=self._model_options())
+            running = getattr(await self.client.ps(), "models", [])
+        except (ResponseError, httpx.HTTPError) as exc:
+            raise ModelError(f"Ollama could not load {self.settings.ollama_model}: {exc}") from exc
+        for item in running:
+            if self.settings.ollama_model in (getattr(item, "model", None), getattr(item, "name", None)):
+                size, vram = int(item.size or 0), int(item.size_vram or 0)
+                return {
+                    "size_bytes": size, "gpu_bytes": vram,
+                    "gpu_fraction": round(vram / size, 3) if size else None,
+                    "context_length": getattr(item, "context_length", None),
+                }
+        return {}
 
     async def chat(
         self,
@@ -92,7 +138,7 @@ class LocalOllama:
             "model": self.settings.ollama_model,
             "messages": messages,
             "stream": False,
-            "options": {"num_ctx": self.settings.num_ctx},
+            "options": self._model_options(),
         }
         if tools:
             options["tools"] = self._format_tools(tools)
@@ -117,7 +163,7 @@ class LocalOllama:
             "messages": messages,
             "stream": True,
             "think": think,
-            "options": {"num_ctx": self.settings.num_ctx},
+            "options": self._model_options(),
         }
         if tools:
             options["tools"] = self._format_tools(tools)

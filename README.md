@@ -90,7 +90,14 @@ All text sent to the model is in `local_agent_lab/prompts/*.toml`, by ID. A prof
 `[prompts]` table, so wording is tested just like scaffolds. `agent-lab prompt show --profile full` prints
 the prompt a profile sends, and `agent-lab prompt diff A B` shows how two profiles differ.
 
-Results are written to `experiment_runs/<run_id>/`. Add `--judge openai` for the LLM judge.
+Compare setups with several profiles and repeats. Every setup uses the same seeds, and an interrupted
+experiment continues with `--resume <run_id>` (see [docs/USAGE.md](docs/USAGE.md#compare-setups)):
+
+```bash
+.venv/bin/agent-lab experiment --tasks smoke --models qwen3:8b --profile full,minimal --repeats 5 --no-think
+```
+
+Results are written to `experiment_runs/<run_id>/`; `summary.md` there has the pass rates. Add `--judge openai` for the LLM judge.
 
 Each task runs on a fresh copy of its suite's repository at a pinned commit, so the tasks don't change
 when the lab does. `agent-lab suite validate lab-v1` proves every task is valid and solvable.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from .. import provenance
@@ -125,6 +125,11 @@ class Agent:
             prompts=prompts,
             harness={**self.harness_options, **self.scaffolds.describe()},
         )
+
+    def set_seed(self, seed: int | None) -> None:
+        """Sample later turns with ``seed``, and record it in their traces."""
+        self.settings = self.runtime.settings = replace(self.settings, seed=seed)
+        self.model.set_seed(seed)
 
     def reset(self) -> None:
         self.history.clear()

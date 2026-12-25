@@ -86,6 +86,21 @@ def _package_version(name: str) -> str | None:
         return None
 
 
+def _command_output(*command: str) -> str | None:
+    try:
+        result = subprocess.run(list(command), capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
+def hardware() -> dict[str, Any]:
+    """GPUs (NVIDIA) or chip (macOS) of the machine running the lab, which may not be Ollama's."""
+    gpus = _command_output("nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader")
+    chip = _command_output("sysctl", "-n", "machdep.cpu.brand_string") if platform.system() == "Darwin" else None
+    return {"gpus": gpus.splitlines() if gpus else [], "chip": chip, "platform": platform.platform()}
+
+
 def settings_summary(settings: Any) -> dict[str, Any]:
     """JSON-friendly copy of run settings (Settings holds no credentials)."""
     if not is_dataclass(settings):
@@ -111,6 +126,7 @@ def run_context(
         "model": {
             "name": getattr(model, "model_name", type(model).__name__),
             "digest": getattr(model, "model_digest", None),
+            **getattr(model, "model_details", {}),
         },
         "settings": settings_summary(settings),
         "prompt_fingerprints": {name: fingerprint(value) for name, value in prompts.items()},

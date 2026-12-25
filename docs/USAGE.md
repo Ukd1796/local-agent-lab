@@ -110,6 +110,56 @@ Tasks come from a suite (default `lab-v1`; see [SUITES.md](SUITES.md)). Each tas
 of the suite's repository at its pinned commit, which is printed and recorded in the reports. The agent
 code that runs is the live working tree.
 
+### Compare setups
+
+A **setup** is one model with one profile. Name several of each, and repeat every task:
+
+```bash
+.venv/bin/agent-lab experiment --tasks all --models qwen3:8b,qwen3:14b \
+  --profile full,minimal --repeats 5 --no-think --num-ctx 32k
+```
+
+- **Seeds:** repeat 1 uses seed 1, repeat 2 uses seed 2, and so on, for every setup. A seed makes a run
+  repeatable (usually, on the same machine and Ollama version); it does not make one run representative. Running
+  the same command again repeats the same samples, so use another base such as `--seed 101` for new ones. If a
+  turn is retried because its task state could not be parsed, the retry uses a different, recorded seed.
+- **Sampling:** `--temperature`, `--top-p` and `--top-k` override the profile. Unset options use the model's own
+  defaults, which are recorded in `report.json` under `model_details`. Avoid temperature 0 for measuring: it
+  repeats a single path, and Qwen3 tends to loop there.
+- **Order:** models run one after the other. Within a model, the profiles alternate on every task.
+- **Resume:** `--resume <run_id>` continues an interrupted experiment and retries runs that ended with an
+  error. It refuses if the agent code, suite, setups, judge, model files, Ollama version or GPU changed.
+- **Without `--judge`**, a read-only task passes when the right files were read; its answer is not checked.
+
+Each experiment writes:
+
+```
+experiment_runs/<run_id>/summary.md          pass rate, median time and tool calls per task and setup
+experiment_runs/<run_id>/comparison.json     every setup's report
+experiment_runs/<run_id>/plan.json           the options, and what --resume checks
+experiment_runs/<run_id>/<model>/<profile>/report.json
+experiment_runs/<run_id>/<model>/<profile>/tasks/<task>/repeat-01/   evaluation.json, trace.json
+```
+
+Pass rates leave out inconclusive runs and errors, which are counted separately. Only compare setups that ran
+on the same GPU type and Ollama version; both are recorded under `environment`.
+
+### Run on a rented GPU
+
+Run the whole lab on the GPU machine, not only Ollama: code the model writes then runs on a disposable
+machine, and Ollama's port, which has no authentication, stays private. By estimate, `qwen3:14b` with a 32k
+window needs about 15 GB of GPU memory. The runner warns if part of a model does not fit.
+
+```bash
+git clone https://github.com/Ukd1796/local-agent-lab && cd local-agent-lab
+uv venv && uv pip install --python .venv/bin/python -e .
+ollama pull qwen3:8b && ollama pull qwen3:14b       # with `ollama serve` running
+.venv/bin/python -m unittest discover -s tests && .venv/bin/agent-lab suite validate lab-v1
+```
+
+Start long experiments inside `tmux`, so that they survive a lost connection. Keep the repository and Ollama's
+models (`OLLAMA_MODELS`) on a persistent volume, and copy `experiment_runs/` back before deleting the machine.
+
 The standalone trace evaluator also accepts `--judge openai`. Both commands report judge errors as
 not evaluated in the evaluator result rather than treating them as a successful judgment.
 

@@ -28,7 +28,7 @@ Every edit task has **hidden checks** and a **reference solution**, and `validat
 
 **Workspaces:** each task runs on a copy of the repository at the pinned commit, without:
 - the old task file;
-- the lab's golden snapshot tests, which a correct fix to a tool or trace task would fail by design.
+- the golden snapshot tests the lab had at that commit, which a correct fix to a tool or trace task would fail by design.
 
 Changes to the lab after that commit don't affect the tasks, and the agent code that runs is always your
 live tree. So you only need to commit before an experiment if you want the run recorded against a clean

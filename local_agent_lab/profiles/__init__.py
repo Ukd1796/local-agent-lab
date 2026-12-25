@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from ..config import AGENT_DIR, Settings, parse_num_ctx
+from ..config import AGENT_DIR, SAMPLING, Settings, parse_num_ctx
 from ..provenance import fingerprint
 from ..scaffolds.registry import REGISTRY, ScaffoldError, ScaffoldSet, apply_changes
 
@@ -62,6 +62,7 @@ SETTINGS: dict[str, tuple[str, Any]] = {
     "max_history_turns": ("max_history_turns", _int_in(1, 50)),
     "max_context_chars": ("max_context_chars", _int_in(4000, 200000)),
     "max_tool_result_chars": ("max_tool_result_chars", _int_in(500, 200000)),
+    **{name: (name, check) for name, (check, _) in SAMPLING.items()},
 }
 
 
@@ -288,6 +289,7 @@ models = [{model_list}]
 # num_ctx = "32k"            # 4k, 8k, 16k, 32k, 40k or a token count
 # think = false
 # max_tool_iterations = 10
+# temperature = 0.6         # also top_p, top_k and seed; unset means the model's own default
 
 # [scaffold_options.completion_check]
 # max_nudges = 2

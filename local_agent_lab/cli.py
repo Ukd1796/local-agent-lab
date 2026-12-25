@@ -20,7 +20,7 @@ from . import profiles
 from .core.agent import Agent
 from .scaffolds import REGISTRY, ScaffoldSet, join_scaffolds_flag, parse_changes
 from .scaffolds.registry import scaffold_option_defaults
-from .config import NUM_CTX_PRESETS, Settings, load_settings, parse_num_ctx
+from .config import NUM_CTX_PRESETS, SAMPLING, Settings, add_sampling_arguments, load_settings, parse_num_ctx
 from .models import LocalOllama
 from .prompts import PromptError
 from .suites import SuiteError
@@ -376,13 +376,15 @@ def chat(argv: list[str]) -> None:
             "default 32k). Larger windows use more memory."
         ),
     )
+    add_sampling_arguments(parser)
     args = parser.parse_args(join_scaffolds_flag(argv))
     try:
         settings = load_settings()
     except ValueError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
     profile = profiles.select(settings.ollama_model, args.profile).with_scaffold_changes(parse_changes(args.scaffolds))
-    settings = profile.apply_settings(settings, ollama_think=args.think, num_ctx=args.num_ctx)
+    settings = profile.apply_settings(settings, ollama_think=args.think, num_ctx=args.num_ctx,
+                                      **{name: getattr(args, name) for name in SAMPLING})
     scaffolds = profile.build_scaffolds()
     logging.basicConfig(
         level=logging.DEBUG if settings.verbose else logging.INFO,
@@ -391,6 +393,8 @@ def chat(argv: list[str]) -> None:
     print(f"Profile: {profile.name} ({profile.selected_by}); scaffolds: {', '.join(scaffolds.names) or 'none'}")
     print(f"Ollama thinking: {'enabled' if settings.ollama_think else 'disabled'}")
     print(f"Context window: {settings.num_ctx:,} tokens")
+    sampling = ", ".join(f"{key}={value}" for key, value in settings.sampling().items())
+    print(f"Sampling: {sampling or 'model defaults'}")
     print(f"Workspace access request: {settings.workspace_root}")
     print("If granted, the agent can list, read, search, create, and edit files in this workspace.")
     print("It will only make file changes when you ask it to change something.")
