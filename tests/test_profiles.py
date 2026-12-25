@@ -2,18 +2,44 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from local_agent_lab import profiles
+from local_agent_lab.core.agent import Agent
 from local_agent_lab.profiles import ProfileError
 from local_agent_lab.scaffolds import (
     REGISTRY, ScaffoldError, ScaffoldSet, apply_changes, join_scaffolds_flag, parse_changes,
 )
-from tests.test_tool_dispatch import settings
+from local_agent_lab.tools import ToolDispatcher
+from tests.test_tool_dispatch import FakeOllama, response, settings, tool_call
+
+
+class RecordingOllama(FakeOllama):
+    """FakeOllama that snapshots each request at call time (the runtime mutates the list afterwards)."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.requests: list[dict[str, Any]] = []
+
+    async def chat(self, messages, tools=None, *, think=True, format=None):
+        self.requests.append({"kind": "chat", "think": think, "messages": copy.deepcopy(messages)})
+        return await super().chat(messages, tools, think=think, format=format)
+
+    async def stream_chat(self, messages, tools=None, *, think=True):
+        self.requests.append({
+            "kind": "stream_chat", "think": think,
+            "tools": [getattr(tool, "name", tool) for tool in tools or []],
+            "messages": copy.deepcopy(messages),
+        })
+        async for chunk in super().stream_chat(messages, tools, think=think):
+            yield chunk
 
 
 class RegistryTests(unittest.TestCase):
@@ -146,6 +172,35 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("research_state", changed.scaffolds)
         self.assertNotEqual(full.to_dict()["fingerprint"], changed.to_dict()["fingerprint"])
         self.assertEqual(changed.build_scaffolds().describe()["profile"]["name"], "full -research_state")
+
+
+class MinimalProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_minimal_profile_is_the_bare_harness(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        (root / "state.py").write_text("x = 1\n", encoding="utf-8")
+        config = replace(settings(), workspace_root=root, max_tool_iterations=10)
+        model = RecordingOllama([
+            response(tool_calls=[tool_call("write_file", {"path": "state.py", "content": "def f(:\n"})]),
+            response("Rewrote state.py."),
+        ])
+        minimal = profiles.resolve("minimal").build_scaffolds()
+        agent = Agent(config, ToolDispatcher(config, workspace_access=True), model, minimal)
+
+        result = await agent.ask("Rewrite state.py and add a test.")
+
+        self.assertEqual(result.answer, "Rewrote state.py.")
+        self.assertFalse([request for request in model.requests if request["kind"] == "chat"])  # no task-state call
+        system = [m["content"] for request in model.requests for m in request["messages"] if m["role"] == "system"]
+        self.assertEqual(set(system), {agent.system_prompt()})  # only the base prompt, every request
+        for text in ("Task State", "find_function_or_method", "truncated"):
+            self.assertNotIn(text, agent.system_prompt())
+        self.assertEqual((root / "state.py").read_text(encoding="utf-8"), "def f(:\n")  # no guards
+        kinds = {event.kind.value for event in result.trace.events}
+        self.assertNotIn("completion_check", kinds)
+        self.assertNotIn("state_updated", kinds)
+        self.assertEqual(result.trace.run_context["harness"]["scaffolds"], [])
 
 
 if __name__ == "__main__":

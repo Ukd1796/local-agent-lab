@@ -73,7 +73,8 @@ A file is registered by being in a profile folder:
 Commit your project profiles to share them.
 
 **Settings:** `num_ctx`, `think`, `max_tool_iterations`, `max_history_turns`, `max_context_chars`,
-`max_tool_result_chars`.
+`max_tool_result_chars`, and the sampling options `temperature`, `top_p`, `top_k` and `seed`. A sampling option
+that is not set is not sent, so the model's own default applies. In an experiment, `seed` is the first repeat's seed.
 
 **Which profile is used:**
 1. `--profile NAME`, if given;
@@ -209,5 +210,4 @@ class RunTestsReminderScaffold(Scaffold):
 ```
 
 Add tests for it alone, and check that with the scaffold off nothing of it remains: no prompt text, no
-messages and no trace fields. `tests/test_golden_behaviour.py` checks that the `full` profile still reproduces
-the recorded behaviour. Re-record it with `UPDATE_GOLDEN=1` only for an intended change.
+messages and no trace fields.

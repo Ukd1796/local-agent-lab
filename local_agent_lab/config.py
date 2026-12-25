@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
@@ -29,6 +31,16 @@ class Settings:
     # Context window (tokens) requested from Ollama for every call. Ollama's own default is
     # much smaller and silently drops the start of longer prompts (system prompt, task state).
     num_ctx: int = 32_768
+    # Sampling options. None means "not sent": Ollama then uses the model's own default.
+    temperature: float | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    seed: int | None = None
+
+    def sampling(self) -> dict[str, Any]:
+        """The sampling options that are set, under Ollama's option names."""
+        values = {name: getattr(self, name) for name in SAMPLING}
+        return {name: value for name, value in values.items() if value is not None}
 
 
 # Selectable context-window sizes. Larger windows use more memory and process prompts slower.
@@ -50,6 +62,47 @@ def parse_num_ctx(value: str | int) -> int:
     if not MIN_NUM_CTX <= tokens <= MAX_NUM_CTX:
         raise ValueError(f"Context window must be between {MIN_NUM_CTX} and {MAX_NUM_CTX} tokens, got {tokens}")
     return tokens
+
+
+def _number(low: float, high: float, kind: type):
+    def check(value: Any) -> Any:
+        """Accept a number, or its text form from the command line."""
+        try:
+            if isinstance(value, bool) or (kind is int and isinstance(value, float)):
+                raise ValueError
+            number = kind(value)
+        except (TypeError, ValueError):
+            number = None
+        if number is None or not low <= number <= high:
+            raise ValueError(f"must be {'an integer' if kind is int else 'a number'} between {low} and {high}")
+        return number
+    return check
+
+
+# Sampling setting -> (validator, help). Seeds stay well below 2**31 so derived seeds fit too.
+SAMPLING: dict[str, tuple[Any, str]] = {
+    "temperature": (_number(0, 2, float), "sampling temperature"),
+    "top_p": (_number(0, 1, float), "nucleus sampling threshold"),
+    "top_k": (_number(0, 1000, int), "sample from the k most likely tokens"),
+    "seed": (_number(0, 1_000_000_000, int), "random seed"),
+}
+
+
+def add_sampling_arguments(parser: argparse.ArgumentParser, **help_overrides: str) -> None:
+    """Add --temperature, --top-p, --top-k and --seed; unset flags stay None."""
+    def argument_type(check):
+        def parse(text: str) -> Any:
+            try:
+                return check(text)
+            except ValueError as exc:
+                raise argparse.ArgumentTypeError(str(exc)) from None
+        return parse
+
+    for name, (check, text) in SAMPLING.items():
+        parser.add_argument(
+            f"--{name.replace('_', '-')}", type=argument_type(check), default=None, metavar="N",
+            help=help_overrides.get(name, f"{text} (default: the profile's, else the model's own)"),
+        )
 
 
 def _env_bool(name: str, default: bool) -> bool:

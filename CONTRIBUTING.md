@@ -27,8 +27,7 @@ The project is an early prototype. Interfaces may change; open an issue before s
 5. **Share a profile** that works well for a model, including any `[prompts]` wording changes. Add it to
    `profiles/` with the runs that support it, and include `agent-lab prompt diff full <your-profile>` in the PR.
 6. **Improve the base harness or the evaluator.** Keep each change small and measurable.
-   `tests/test_golden_behaviour.py` must keep passing; re-record it with `UPDATE_GOLDEN=1` only for an
-   intended change, and say so in the PR.
+   If it changes what the `full` profile sends to the model, say so in the PR.
 
 ## Development setup
 
@@ -49,13 +48,13 @@ The unit tests use fake models and need neither Ollama nor API keys.
 ```bash
 .venv/bin/agent-lab experiment \
   --task-id research-state-malformed-results \
-  --models qwen3:8b --no-think --num-ctx 32k --profile full --variant my-change
+  --models qwen3:8b --no-think --num-ctx 32k --profile full,minimal --repeats 5 --variant my-change
 ```
 
 - Results go to `experiment_runs/`, which is git-ignored.
 - `--judge openai` adds an LLM judge and needs `OPENAI_API_KEY`.
-- Local models run at a non-zero temperature, so **one run is an anecdote**. Repeat a task several times
-  before claiming that a change helps.
+- Local models run at a non-zero temperature, so **one run is an anecdote**. Use `--repeats 5` or more
+  before claiming that a change helps, and compare setups run on the same machine and Ollama version.
 
 ## Pull requests
 
