@@ -43,7 +43,7 @@ from local_agent_lab.config import NUM_CTX_PRESETS, SAMPLING, Settings, add_samp
 from local_agent_lab.experiments.summary import markdown, summarize  # noqa: E402
 from local_agent_lab.models import LocalOllama  # noqa: E402
 from local_agent_lab.suites import DEFAULT_SUITE, Suite, SuiteError, SuiteTask, load_suite  # noqa: E402
-from local_agent_lab.suites.folder import python_command  # noqa: E402
+from local_agent_lab.suites.folder import python_command, test_environment  # noqa: E402
 from local_agent_lab.scaffolds.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
 from local_agent_lab.tools import ToolDispatcher  # noqa: E402
 
@@ -90,7 +90,7 @@ def _run_command(command: str, cwd: Path) -> TestExecution:
             text=True,
             timeout=600,
             check=False,
-            env={**os.environ, "PYTHONPATH": str(cwd), "PYTHONDONTWRITEBYTECODE": "1"},
+            env=test_environment(cwd),
         )
         passed, exit_code = result.returncode == 0, result.returncode
         output = (result.stdout + result.stderr).strip()
