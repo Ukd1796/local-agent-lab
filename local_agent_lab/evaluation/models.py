@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping, Protocol
+from collections.abc import Mapping
+from typing import Any, Protocol
 
 from local_agent_lab.task_spec import TaskSpec
 
@@ -96,6 +97,18 @@ class JudgeRequest:
     rubric: str
     trace_summary: dict[str, Any]
     environment_summary: dict[str, Any]
+    # Tasks with an answer key: the statements to look for in the answer, and the source they come from.
+    answer_points: list[AnswerPoint] = field(default_factory=list)
+    reference: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class AnswerPoint:
+    """A statement a correct answer makes (``wanted``), or a mistake it must not make."""
+
+    id: str
+    text: str
+    wanted: bool
 
 
 @dataclass(frozen=True)
@@ -103,6 +116,19 @@ class JudgeAssessment:
     score: float | None
     label: str
     reason: str
+    # With an answer key: per point, whether the answer states it and whether that is right.
+    points: list[dict[str, Any]] = field(default_factory=list)
+
+    @classmethod
+    def from_points(cls, points: list[AnswerPoint], stated: Mapping[str, bool], reason: str) -> JudgeAssessment:
+        """Pass only if every wanted statement is made and no mistake is; the score is the share met."""
+        checked = [
+            {"id": item.id, "text": item.text, "wanted": item.wanted, "stated": stated[item.id],
+             "met": stated[item.id] == item.wanted}
+            for item in points
+        ]
+        met = sum(item["met"] for item in checked)
+        return cls(round(met / len(checked), 3), "pass" if met == len(checked) else "fail", reason, checked)
 
 
 class LLMJudge(Protocol):

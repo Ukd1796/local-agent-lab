@@ -24,11 +24,23 @@ behavior = "What should be true when the task is done."
 files = {files}                     # files the task should change; [] for a read-only task
 forbidden_files = [".env", ".env.example"]
 {evidence}required_tools = []
-
+{answer}
 # Not used for scoring: what to look for when reading a run.
 [notes]
 primary_signal = ""
 failure_modes = []
+'''
+
+ANSWER_TEMPLATE = '''
+# For the evaluator only; the agent never sees these. The lines that hold the answer, at the pinned commit:
+[[expect.reference]]
+file = "path/to/file.py"
+lines = [1, 20]
+
+# What the LLM judge looks for in the answer. A pass needs every must_say and no must_not_say.
+[expect.answer_key]
+must_say = ["One thing a correct answer states."]
+must_not_say = ["A mistake a wrong answer makes."]
 '''
 
 CHECK_TEMPLATE = '''"""Hidden acceptance checks: run after the agent finishes, never shown to it.
@@ -136,6 +148,7 @@ def suite_command(argv: list[str]) -> None:
             order=len(suite.tasks()) + 1,
             files="[]" if args.read_only else '["path/to/file.py", "tests/test_file.py"]',
             evidence='evidence_files = ["path/to/file.py"]   # files the answer must be based on\n' if args.read_only else "",
+            answer=ANSWER_TEMPLATE if args.read_only else "",
         ), encoding="utf-8")
         steps = [f"Created {task_dir}/task.toml. Fill it in, then:"]
         if not args.read_only:

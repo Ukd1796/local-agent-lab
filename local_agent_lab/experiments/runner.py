@@ -40,6 +40,7 @@ from local_agent_lab import profiles, provenance  # noqa: E402
 from local_agent_lab.scaffolds import join_scaffolds_flag, parse_changes  # noqa: E402
 from local_agent_lab.core.agent import Agent  # noqa: E402
 from local_agent_lab.config import NUM_CTX_PRESETS, SAMPLING, Settings, add_sampling_arguments, parse_num_ctx  # noqa: E402
+from local_agent_lab.experiments.parts import edit_parts, is_test_file  # noqa: E402
 from local_agent_lab.experiments.summary import markdown, summarize  # noqa: E402
 from local_agent_lab.models import LocalOllama  # noqa: E402
 from local_agent_lab.suites import DEFAULT_SUITE, Suite, SuiteError, SuiteTask, load_suite  # noqa: E402
@@ -50,6 +51,8 @@ from local_agent_lab.tools import ToolDispatcher  # noqa: E402
 
 TEST_OUTPUT_TAIL_CHARS = 2_000
 TASK_ATTEMPTS = 3
+# Refused and mismatched edits use up rounds too; with 10, most `full` edit runs hit the limit first.
+MAX_TOOL_CALL_ROUNDS = 20
 DEFAULT_SEED = 1
 ATTEMPT_SEED_STEP = 100_000_000  # Far more than any number of repeats, so derived seeds never collide.
 MAX_CONSECUTIVE_ERRORS = 3
@@ -116,7 +119,7 @@ def _settings(model_name: str, workspace: Path, harness: dict[str, Any]) -> Sett
         ollama_model=model_name,
         ollama_host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
         timezone=os.environ.get("USER_TIMEZONE", "Asia/Kolkata"),
-        max_tool_iterations=10,
+        max_tool_iterations=MAX_TOOL_CALL_ROUNDS,
         max_history_turns=6,
         max_context_chars=48000,
         max_tool_result_chars=12000,
@@ -344,7 +347,8 @@ async def _run_task(
         initial_test_results=baseline_test_results,
         behavior_results={"suite_checks": score.passed} if score.passed is not None else {},
     )
-    evaluation = evaluate(suite.task_spec(task), trace, environment, judge=judge).to_dict()
+    spec = suite.task_spec(task)
+    evaluation = evaluate(spec, trace, environment, judge=judge).to_dict()
     source_evidence = [
         item.get("source")
         for event in trace.get("events", [])
@@ -353,8 +357,13 @@ async def _run_task(
         if item.get("tool") == "read_file" and item.get("success") is True
     ]
     passed_tests = all(item.passed for item in test_results) and score.passed is not False
+    # Only the judge checks a read-only answer, so without its verdict such a run cannot pass.
+    unchecked_answer = (
+        judge is not None and not task.edits and evaluation["trajectory_evaluation"]["status"] == "not_evaluated"
+    )
     status = (
         "error" if error else
+        "inconclusive" if unchecked_answer and evaluation["overall_status"] == "passed" else
         "passed" if passed_tests and evaluation["overall_status"] == "passed" else
         "failed" if evaluation["overall_status"] == "failed" or not passed_tests else
         "inconclusive"
@@ -377,6 +386,11 @@ async def _run_task(
         "baseline_test_results": [item.__dict__ for item in baseline_test_results],
         "test_results": [item.__dict__ for item in test_results],
         "suite_checks": score.to_dict() if score.passed is not None else None,
+        "parts": edit_parts(
+            before, after, fixed=score.passed,
+            tests_pass=all(item.passed for item in test_results) if test_results else None,
+            expects_test=any(is_test_file(path) for path in spec.evaluation_config.get("expected_files", [])),
+        ) if task.edits else None,
         "evaluator": evaluation,
         "error": error,
     }

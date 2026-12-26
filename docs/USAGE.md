@@ -129,7 +129,11 @@ A **setup** is one model with one profile. Name several of each, and repeat ever
 - **Order:** models run one after the other. Within a model, the profiles alternate on every task.
 - **Resume:** `--resume <run_id>` continues an interrupted experiment and retries runs that ended with an
   error. It refuses if the agent code, suite, setups, judge, model files, Ollama version or GPU changed.
-- **Without `--judge`**, a read-only task passes when the right files were read; its answer is not checked.
+- **Without `--judge`**, a read-only task passes when the lines that hold the answer were read; the answer itself
+  is not checked. With a judge, it is compared with the task's answer key, and if the judge call fails the run is
+  inconclusive.
+- **Limits:** every setup gets up to 20 rounds of tool calls per task, unless its profile sets another limit. An
+  empty model reply is asked for again up to twice, with a different seed; the trace records each one.
 
 Each experiment writes:
 

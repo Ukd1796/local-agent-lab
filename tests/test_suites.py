@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from local_agent_lab import suites
 from local_agent_lab.cli import main as cli_main
+from local_agent_lab.experiments.parts import PARTS
 from local_agent_lab.suites import FolderSuite, SuiteError, load_suite
 
 BUGGY = "def add(a, b):\n    return a - b\n"
@@ -72,6 +73,12 @@ class SuiteFixture(unittest.TestCase):
             instruction = "Explain calc.add."
             [expect]
             evidence_files = ["calc.py"]
+            [[expect.reference]]
+            file = "calc.py"
+            lines = [1, 2]
+            [expect.answer_key]
+            must_say = ["It subtracts."]
+            must_not_say = ["It adds."]
         """)
         self.add_edit_task("fix-add", order=2)
 
@@ -123,12 +130,17 @@ class LoadingTests(SuiteFixture):
         read = suite.task_spec(suite.task("explain-add"))
         self.assertEqual(read.evaluation_config["required_evidence_files"], ["calc.py"])
         self.assertEqual(read.evaluation_config["tests_to_run"], [])
+        self.assertEqual(read.evaluation_config["reference"], [{"file": "calc.py", "lines": [1, 2]}])
+        self.assertEqual(read.evaluation_config["answer_key"]["must_not_say"], ["It adds."])
+        self.assertNotIn("subtracts", suite.task("explain-add").prompt())  # the agent never sees the key
 
     def test_bad_files_are_reported(self):
         cases = {
             "unknown task key": ("tasks/explain-add/task.toml", 'type = "x"\ninstruction = "y"\ncolour = 1\n', "unknown key"),
             "missing instruction": ("tasks/explain-add/task.toml", 'type = "x"\n', "instruction is required"),
             "bad expect": ("tasks/explain-add/task.toml", 'type = "x"\ninstruction = "y"\n[expect]\nfile = []\n', r"\[expect\] takes"),
+            "bad reference": ("tasks/explain-add/task.toml", 'type = "x"\ninstruction = "y"\n[[expect.reference]]\nfile = "calc.py"\nlines = [3, 1]\n', r"lines = \[first, last\]"),
+            "empty answer key": ("tasks/explain-add/task.toml", 'type = "x"\ninstruction = "y"\n[expect.answer_key]\nmust_not_say = ["z"]\n', "at least one must_say"),
             "unknown set member": ("suite.toml", f'[repository]\ncommit = "{"0" * 40}"\n[sets]\nq = ["ghost"]\n', "unknown task"),
             "no commit": ("suite.toml", "[repository]\n", "pinned commit"),
         }
@@ -203,6 +215,15 @@ class ValidationTests(SuiteFixture):
         (self.suite_root / "tasks/bad-solution/solution.patch").write_text("not a patch\n", encoding="utf-8")
         write(self.suite_root / "tasks/no-checks/task.toml", 'type = "bug_fix"\ninstruction = "x"\n[expect]\nfiles = ["calc.py"]\n')
         write(self.suite_root / "tasks/read-no-evidence/task.toml", 'type = "code_understanding"\ninstruction = "x"\n')
+        write(self.suite_root / "tasks/read-past-end/task.toml", """
+            type = "code_understanding"
+            instruction = "x"
+            [expect]
+            evidence_files = ["calc.py"]
+            [[expect.reference]]
+            file = "calc.py"
+            lines = [1, 99]
+        """)
         issues = {}
         for issue in self.suite().validate():
             issues.setdefault(issue.task, []).append(issue.message)
@@ -213,6 +234,8 @@ class ValidationTests(SuiteFixture):
         self.assertIn("needs hidden checks", " ".join(issues["no-checks"]))
         self.assertIn("needs a reference solution.patch", " ".join(issues["no-checks"]))
         self.assertIn("should list expect.evidence_files", " ".join(issues["read-no-evidence"]))
+        self.assertIn("past the end of calc.py", " ".join(issues["read-past-end"]))
+        self.assertIn("needs [expect.answer_key]", " ".join(issues["read-past-end"]))
 
     def test_failing_suite_tests_at_the_commit_are_reported(self):
         write(self.repo / "tests/test_calc.py", "import unittest\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.fail()\n")
@@ -281,6 +304,8 @@ class RunnerTaskTests(SuiteFixture):
         self.assertEqual(result["changed_files"], ["calc.py"])
         self.assertTrue(result["suite_checks"]["passed"])
         self.assertEqual(result["status"], "passed")
+        self.assertEqual({name: result["parts"][name] for name in PARTS},
+                         {"fixed": True, "test_added": None, "tests_kept": True, "tests_pass": True})
 
     def test_doing_nothing_fails(self):
         import asyncio
@@ -288,6 +313,40 @@ class RunnerTaskTests(SuiteFixture):
         result = asyncio.run(self.run_task(fix=False))
         self.assertFalse(result["suite_checks"]["passed"])
         self.assertEqual(result["status"], "failed")
+
+
+class UncheckedAnswerTests(SuiteFixture):
+    def run_read_task(self, judge) -> dict:
+        import asyncio
+        from types import SimpleNamespace
+        from local_agent_lab.experiments.runner import _run_task
+        from local_agent_lab.trace import RunTrace
+
+        suite = self.suite()
+        task = suite.task("explain-add")
+
+        class ReadingAgent:
+            def reset(self):
+                pass
+
+            async def ask(self, prompt, on_event=None):
+                trace = RunTrace("fake")
+                trace.record_tool_call("read_file", {"path": "calc.py"})
+                trace.record_tool_result("read_file", '{"path": "calc.py", "content": "a\\nb\\n"}')
+                trace.finish(status="completed", answer_chars=5)
+                return SimpleNamespace(answer="It subtracts.", trace=trace)
+
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = suite.prepare(task, Path(temp) / "run")
+            return asyncio.run(_run_task(suite, task, workspace, ReadingAgent(), Path(temp) / "out", judge=judge))
+
+    def test_a_failed_judge_call_cannot_pass_a_read_only_run(self):
+        class BrokenJudge:
+            def judge(self, request):
+                raise RuntimeError("HTTP 500")
+
+        self.assertEqual(self.run_read_task(BrokenJudge())["status"], "inconclusive")
+        self.assertEqual(self.run_read_task(None)["status"], "passed")
 
 
 class LabSuiteTests(unittest.TestCase):

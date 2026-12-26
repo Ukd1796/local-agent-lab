@@ -8,7 +8,10 @@ error afterwards, so each guard can be switched off and measured on its own.
 from __future__ import annotations
 
 import difflib
+import heapq
 import json
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +61,53 @@ def python_error(path: Path, content: str, original: str | None, prompts: Prompt
     return None
 
 
+_TOKEN = re.compile(r"\w+|[^\w\s]")
+_HINT_CANDIDATES = 3
+_MAX_CHARS_COMPARED = 4_000
+
+
+def _line_features(line: str) -> Counter[Any]:
+    tokens = _TOKEN.findall(line)
+    return Counter(tokens) + Counter(zip(tokens, tokens[1:]))
+
+
+def _candidate_starts(lines: list[str], target: list[str]) -> list[int]:
+    """Where in ``lines`` the blocks sharing most tokens with ``target`` start, best first.
+
+    Comparing every block character by character takes minutes on a long file, so this counts shared
+    tokens and token pairs in a sliding window, and only the best few blocks are compared in full.
+    """
+    size = len(target)
+    features = [_line_features(line) for line in lines]
+    wanted: Counter[Any] = Counter()
+    for line in target:
+        wanted.update(_line_features(line))
+    window: Counter[Any] = Counter()
+    for item in features[:size]:
+        window.update(item)
+    shared = sum(min(count, window[key]) for key, count in wanted.items())
+    total = sum(window.values())
+    scores = []
+    for start in range(max(1, len(lines) - size + 1)):
+        if start:
+            for item, step in ((features[start - 1], -1), (features[start + size - 1], 1)):
+                for key, count in item.items():
+                    before = min(window[key], wanted[key]) if key in wanted else 0
+                    window[key] += step * count
+                    total += step * count
+                    if key in wanted:
+                        shared += min(window[key], wanted[key]) - before
+        scores.append((shared / (total + sum(wanted.values()) or 1), -start))
+    return [-start for _, start in heapq.nlargest(_HINT_CANDIDATES, scores)]
+
+
+def _similarity(block: str, old_text: str) -> float:
+    """Similarity by characters, or by tokens when the text is too long for that to be quick."""
+    if max(len(block), len(old_text)) <= _MAX_CHARS_COMPARED:
+        return difflib.SequenceMatcher(None, block, old_text, autojunk=False).ratio()
+    return difflib.SequenceMatcher(None, _TOKEN.findall(block), _TOKEN.findall(old_text), autojunk=False).ratio()
+
+
 def mismatch_hint(content: str, old_text: str, occurrences: int, prompts: PromptLibrary | None = None) -> str:
     """Explain an edit_file mismatch so the model can correct old_text instead of guessing."""
     prompts = prompts or PromptLibrary.default()
@@ -71,15 +121,12 @@ def mismatch_hint(content: str, old_text: str, occurrences: int, prompts: Prompt
     target = old_text.splitlines() or [old_text]
     size = len(target)
     best_ratio, best_start = 0.0, 0
-    for start in range(max(1, len(lines) - size + 1)):
-        window = "\n".join(lines[start:start + size])
-        matcher = difflib.SequenceMatcher(None, window, old_text, autojunk=False)
-        if matcher.real_quick_ratio() <= best_ratio or matcher.quick_ratio() <= best_ratio:
-            continue
-        if (ratio := matcher.ratio()) > best_ratio:
+    for start in _candidate_starts(lines, target):
+        ratio = _similarity("\n".join(lines[start:start + size]), old_text)
+        if ratio > best_ratio:
             best_ratio, best_start = ratio, start
     if best_ratio < 0.5:
-        return prompts.text("edit_hints.no_similar")
+        return prompts.text("edit_hints.no_similar") + prompts.text("edit_hints.adding")
     window_lines = lines[best_start:best_start + size]
     whitespace_only = [line.strip() for line in window_lines] == [line.strip() for line in target]
     excerpt = "\n".join(f"{best_start + offset + 1}: {line}" for offset, line in enumerate(window_lines))
@@ -89,7 +136,9 @@ def mismatch_hint(content: str, old_text: str, occurrences: int, prompts: Prompt
         prompts.text("edit_hints.whitespace_only") if whitespace_only
         else prompts.text("edit_hints.similarity", percent=f"{best_ratio:.0%}")
     )
-    return prompts.text("edit_hints.closest", start=best_start + 1, end=best_start + size, reason=reason, excerpt=excerpt)
+    hint = prompts.text("edit_hints.closest", start=best_start + 1, end=best_start + size, reason=reason, excerpt=excerpt)
+    # Text this different is often new code passed as old_text, rather than a miscopied block.
+    return hint + (prompts.text("edit_hints.adding") if best_ratio < 0.8 else "")
 
 
 class OverwriteGuardScaffold(Scaffold):

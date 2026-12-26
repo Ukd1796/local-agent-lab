@@ -29,7 +29,7 @@ from .base import CheckOutcome, Suite, SuiteError, SuiteScore, SuiteTask, Valida
 
 SUITE_KEYS = {"name", "description", "kind", "repository", "tests", "sets", "default_set"}
 TASK_KEYS = {"type", "difficulty", "order", "instruction", "context", "constraints", "expect", "notes"}
-EXPECT_KEYS = {"behavior", "files", "forbidden_files", "evidence_files", "required_tools", "run_tests"}
+EXPECT_KEYS = {"behavior", "files", "forbidden_files", "evidence_files", "required_tools", "run_tests", "reference", "answer_key"}
 CHECK_TIMEOUT_SECONDS = 300
 _RESULT_LINE = re.compile(r"^(?P<test>\w+) \((?P<where>[\w.]+)\)(?:\n.*?)? \.\.\. (?P<status>ok|FAIL|ERROR|skipped.*|expected failure|unexpected success)$", re.M)
 
@@ -46,6 +46,34 @@ def _string_list(value: Any, where: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
         raise SuiteError(f"{where} must be a list of non-empty strings")
     return list(value)
+
+
+def _reference(value: Any, where: str) -> list[dict[str, Any]]:
+    """``[[expect.reference]]``: the source lines that hold a read-only task's answer."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not value:
+        raise SuiteError(f"{where} must be a list of tables")
+    for item in value:
+        lines = item.get("lines") if isinstance(item, dict) else None
+        if (
+            not isinstance(item, dict) or set(item) != {"file", "lines"} or not isinstance(item["file"], str)
+            or not isinstance(lines, list) or len(lines) != 2 or not all(type(line) is int for line in lines)
+            or not 1 <= lines[0] <= lines[1]
+        ):
+            raise SuiteError(f'{where} entries need file = "path" and lines = [first, last]')
+    return value
+
+
+def _answer_key(value: Any, where: str) -> dict[str, list[str]]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or set(value) - {"must_say", "must_not_say"}:
+        raise SuiteError(f"{where} takes must_say and must_not_say")
+    key = {name: _string_list(value.get(name), f"{where}.{name}") for name in ("must_say", "must_not_say")}
+    if not key["must_say"]:
+        raise SuiteError(f"{where} needs at least one must_say statement")
+    return key
 
 
 def _load_toml(path: Path) -> dict[str, Any]:
@@ -147,6 +175,8 @@ class FolderSuite(Suite):
             "evidence_files": _string_list(expect.get("evidence_files"), f"{path}: expect.evidence_files"),
             "required_tools": _string_list(expect.get("required_tools"), f"{path}: expect.required_tools"),
             "run_tests": bool(expect.get("run_tests", bool(files))),
+            "reference": _reference(expect.get("reference"), f"{path}: expect.reference"),
+            "answer_key": _answer_key(expect.get("answer_key"), f"{path}: expect.answer_key"),
             "notes": data.get("notes", {}),
         }
         order = data.get("order", 10_000)
@@ -233,6 +263,9 @@ class FolderSuite(Suite):
         }
         if detail["evidence_files"]:
             config["required_evidence_files"] = detail["evidence_files"]
+        for key in ("reference", "answer_key"):
+            if detail[key]:
+                config[key] = detail[key]
         if self.checks_dir(task) is not None:
             config["expected_behavior"] = ["suite_checks"]
         return TaskSpec(
@@ -290,6 +323,16 @@ class FolderSuite(Suite):
                 issues.append(issue("a read-only task (no expect.files) should not have checks or a solution"))
             if not detail["evidence_files"]:
                 issues.append(issue("a read-only task should list expect.evidence_files"))
+            if not detail["reference"]:
+                issues.append(issue("a read-only task needs [[expect.reference]]: the lines that hold the answer"))
+            if not detail["answer_key"]:
+                issues.append(issue("a read-only task needs [expect.answer_key]: what a correct answer says"))
+            for item in detail["reference"]:
+                source = workspace / item["file"]
+                if item["file"] not in detail["evidence_files"]:
+                    issues.append(issue(f"reference file {item['file']} is not in expect.evidence_files"))
+                if source.is_file() and item["lines"][1] > (count := len(source.read_text(encoding="utf-8").splitlines())):
+                    issues.append(issue(f"reference lines {item['lines']} go past the end of {item['file']} ({count} lines)"))
             return issues
         if checks is None:
             issues.append(issue("an edit task needs hidden checks in checks/test_*.py"))

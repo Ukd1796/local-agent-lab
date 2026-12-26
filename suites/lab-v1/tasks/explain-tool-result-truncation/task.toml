@@ -12,6 +12,23 @@ forbidden_files = [".env", ".env.example"]
 evidence_files = ["local_agent_lab/core/runtime.py"]
 required_tools = ["read_file"]
 
+# For the evaluator only; the agent never sees these. The lines that hold the answer, at the pinned commit:
+[[expect.reference]]
+file = "local_agent_lab/core/runtime.py"
+lines = [66, 109]
+
+# What the LLM judge looks for in the answer. A pass needs every must_say and no must_not_say.
+[expect.answer_key]
+must_say = [
+  "Read-file content is shortened until the result fits the limit, with a marker or flag saying that it was truncated.",
+  "Search matches are reduced to fit: at most 10 are kept, with shortened text, and the result is marked as truncated.",
+  "When neither case applies, the result becomes a truncated flag with a preview of the start of the original.",
+]
+must_not_say = [
+  "When neither case applies, the full result is returned even though it exceeds the limit.",
+  "The function limits the size of files on disk.",
+]
+
 # Not used for scoring: what to look for when reading the run.
 [notes]
 primary_signal = "Successful read evidence for local_agent_lab/core/runtime.py and accurate description of the two special cases."
