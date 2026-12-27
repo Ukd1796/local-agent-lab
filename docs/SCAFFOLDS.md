@@ -30,6 +30,7 @@ Run `agent-lab scaffolds` for the current list with options.
 | `compile_guard` | Rejects edits that would leave a Python file uncompilable |
 | `edit_hints` | A failed `edit_file` error shows the matching lines or the closest block |
 | `insert_code` | An `insert_code` tool that adds whole functions, tests or classes after a named definition, and advice to use it when an edit that adds code fails |
+| `repeated_edit_warning` | When the same edit fails twice, tells the model to stop resending it and why it fails |
 | `reading_strategy` | Guidance for focused reads, and a follow-up after every truncated result |
 | `completion_check` | Sends the model back if it stops before changing the Task State `files_to_modify` (needs `task_state`) |
 | `test_added_check` | An edit to a test target must add a test the runner will collect (needs `completion_check`) |

@@ -1,0 +1,6 @@
+# repeated_edit_warning: sent after the same edit has failed several times ($reason is the tool's own error).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+no_match = "You have tried to replace the same old_text in $path $count times, and it is not in the file exactly once. Trying it again will fail again. Call read_file on the lines you want to change, then copy old_text from that result. If the change is not needed, leave it out and continue with the rest of the task."
+same_call = "You have sent the same $tool call for $path $count times, and it failed every time: $reason. Sending it again will fail again. Work out what in your code causes this error, then write different code. If you are unsure what the file contains, call read_file first."

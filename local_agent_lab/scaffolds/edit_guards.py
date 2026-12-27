@@ -210,3 +210,52 @@ class EditHintsScaffold(Scaffold):
         if content is _SKIP or content is None or not isinstance(old_text, str):
             return
         call.result = json.dumps({"error": f"{error} {mismatch_hint(content, old_text, occurrences, ctx.prompts)}"}, ensure_ascii=False)
+
+
+class RepeatedEditWarningScaffold(Scaffold):
+    name = "repeated_edit_warning"
+    summary = "When the same edit fails again without the file having changed, tells the model to stop resending it."
+
+    def __init__(self, after: int = 2) -> None:
+        if after < 2:
+            raise ValueError("repeated_edit_warning: after must be 2 or more")
+        self.after = after
+        self._failures: Counter[tuple[str, str]] = Counter()
+
+    def options(self) -> dict[str, Any]:
+        return {"after": self.after}
+
+    def uses_system_prompt(self) -> bool:
+        return False
+
+    async def start_turn(self, ctx: TurnContext) -> None:
+        self._failures.clear()
+
+    def reset(self) -> None:
+        self._failures.clear()
+
+    def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
+        arguments = call.arguments
+        if call.name not in {"edit_file", "write_file", "insert_code"} or not isinstance(arguments, dict):
+            return
+        path = Path(str(arguments.get("path", ""))).as_posix()
+        if call.succeeded:  # The file is different now, so an edit that failed before may work.
+            self._failures = Counter({key: count for key, count in self._failures.items() if key[0] != path})
+            return
+        payload = call.payload()
+        error = str(payload.get("error", "")) if isinstance(payload, dict) else ""
+        # When old_text is not found, a different new_text cannot help, so only old_text counts.
+        no_match = error.startswith(EditHintsScaffold.PREFIX)
+        what = arguments.get("old_text") if no_match else [call.name, arguments]
+        key = (path, json.dumps(what, sort_keys=True, default=str))
+        self._failures[key] += 1
+        count = self._failures[key]
+        if count < self.after:
+            return
+        if no_match:
+            ctx.queue_message(ctx.prompts.text("repeated_edit_warning.no_match", path=path, count=count))
+            return
+        reason = error.split("; no changes made", 1)[0].removeprefix(f"{call.name} failed: ").removeprefix("ValueError: ")
+        ctx.queue_message(ctx.prompts.text(
+            "repeated_edit_warning.same_call", tool=call.name, path=path, count=count, reason=reason[:300].rstrip(". "),
+        ))

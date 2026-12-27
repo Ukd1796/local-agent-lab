@@ -9,7 +9,7 @@ from ..prompts import PromptError, PromptLibrary
 from ..provenance import fingerprint
 from .base import Scaffold, ToolCall, TurnContext
 from .completion import CompletionCheckScaffold, TestAddedCheckScaffold
-from .edit_guards import CompileGuardScaffold, EditHintsScaffold, OverwriteGuardScaffold
+from .edit_guards import CompileGuardScaffold, EditHintsScaffold, OverwriteGuardScaffold, RepeatedEditWarningScaffold
 from .insert_code import InsertCodeScaffold
 from .reading_strategy import ReadingStrategyScaffold
 from .research_state import ResearchStateScaffold
@@ -31,6 +31,7 @@ REGISTRY: dict[str, type[Scaffold]] = {
         CompileGuardScaffold,
         EditHintsScaffold,
         InsertCodeScaffold,
+        RepeatedEditWarningScaffold,
         ReadingStrategyScaffold,
         CompletionCheckScaffold,
         TestAddedCheckScaffold,
