@@ -100,7 +100,7 @@ failure_modes = ["..."]
 workspace, with the workspace as the working directory and on `PYTHONPATH`. The agent never sees them.
 Test the behaviour the instruction asks for rather than one implementation, so that any correct fix passes.
 Check nothing the instruction leaves out; where it is vague, accept any reasonable reading.
-For example, `task-spec-required-field-validation` accepts a validation method under any name.
+For example, `task-spec-required-field-validation` accepts any validation method, or validation when the object is created.
 
 **The answer key** decides whether a read-only answer is right. The LLM judge gets the reference lines and the
 statements, without being told which are mistakes, and says which ones the answer makes, with a quote for each.

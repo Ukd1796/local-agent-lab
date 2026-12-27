@@ -1,5 +1,6 @@
 """Hidden acceptance checks: run after the agent finishes, never shown to it."""
 
+import functools
 import inspect
 import unittest
 
@@ -9,18 +10,28 @@ FIELDS = ("task_id", "task_type", "instruction")
 
 
 def validators(spec):
-    """The validation methods that need no arguments, public or private, whatever they are called."""
-    methods = [
-        getattr(spec, name) for name in dir(TaskSpec)
-        if ("valid" in name.lower() or "check" in name.lower()) and not name.startswith("__")
-    ]
-    methods = [method for method in methods if callable(method) and not any(
-        parameter.default is parameter.empty and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
-        for parameter in inspect.signature(method).parameters.values()
-    )]
-    if not methods:
-        raise LookupError("TaskSpec has no validation method that can be called without arguments")
-    return methods
+    """The ways to call the validation methods, public or private, whatever they are called.
+
+    Empty when validation happens only at construction, for example in ``__post_init__``.
+    """
+    words = ("valid", "check", "ensure", "require", "verify")
+    ready, needing_values = [], []
+    for name in dir(TaskSpec):
+        method = getattr(spec, name)
+        if name.startswith("__") or not callable(method) or not any(word in name.lower() for word in words):
+            continue
+        required = [
+            parameter.name for parameter in inspect.signature(method).parameters.values()
+            if parameter.default is parameter.empty
+            and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+        ]
+        if not required:
+            ready.append(method)
+        elif set(required) <= set(FIELDS):  # Such as a static validate(task_id, task_type, instruction).
+            needing_values.append(functools.partial(method, **{field: getattr(spec, field) for field in required}))
+        elif required in (["spec"], ["task"], ["task_spec"]):
+            needing_values.append(functools.partial(method, spec))
+    return ready or needing_values
 
 
 def accepts(method):
@@ -29,6 +40,8 @@ def accepts(method):
         result = method()
     except Exception:
         return False
+    if isinstance(result, tuple) and result and isinstance(result[0], bool):  # Such as (ok, message).
+        return result[0]
     return result is not False and not (isinstance(result, (list, tuple, set, dict, str)) and len(result) > 0)
 
 
@@ -37,7 +50,7 @@ def rejected(values):
         spec = TaskSpec(**values)
     except Exception:
         return True  # Rejected at construction: also acceptable.
-    return not all(accepts(method) for method in validators(spec))
+    return not all(accepts(method) for method in validators(spec))  # Nothing to call: the value was let through.
 
 
 class RequiredFieldValidation(unittest.TestCase):
