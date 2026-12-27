@@ -172,6 +172,9 @@ leave them out.
 | `finish_turn(ctx, answer)` | the turn ends normally | record a trace event or annotate the answer |
 | `reset()` | the user resets the session | clear state kept across turns |
 
+Queued messages and reminders are sent as user messages marked `[Automatic message ...]`. Ollama moves every system
+message to the top of the prompt, so as system messages the model would read them before the work they're about.
+
 Options are keyword arguments to `__init__` with defaults. Profiles set them in `[scaffold_options.<name>]`,
 and unknown options are rejected. Scaffolds share data only through `ctx.state`; for example, `task_state`
 publishes `files_to_modify`. Declare a dependency with `requires = ("task_state",)`.

@@ -262,7 +262,7 @@ class Runtime:
                     nudges += 1
                     # Transient: kept in this request's context, not in conversation history.
                     messages.append({"role": "assistant", "content": content})
-                    messages.append({"role": "system", "content": nudge})
+                    messages.append(ctx.prompts.automatic_message(nudge))
                     continue
                 answer = content.strip() or "Qwen returned an empty response. Please try again."
                 return RuntimeResult(answer, trace, called_tools, tool_results)
@@ -306,11 +306,8 @@ class Runtime:
                 if on_event:
                     on_event("tool_end", name)
 
-        final_instruction = {
-            "role": "system",
-            "content": (ctx.prompts if ctx is not None else PromptLibrary.default()).text("base.tool_limit"),
-        }
-        messages.append(final_instruction)
+        prompts = ctx.prompts if ctx is not None else PromptLibrary.default()
+        messages.append(prompts.automatic_message(prompts.text("base.tool_limit")))
         final_message_index = len(messages) - 1
         content, _ = await self._reply(
             trace, messages, tools=None, on_event=on_event,

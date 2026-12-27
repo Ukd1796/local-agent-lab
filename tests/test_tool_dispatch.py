@@ -466,6 +466,12 @@ class ToolDispatchTests(unittest.IsolatedAsyncioTestCase):
             {"type": "object", "properties": {"key": {"type": "string"}}},
         )
 
+        # qwen3's template prints a reply's text or its tool calls, so the text must not hide the calls.
+        call = {"function": {"name": "echo", "arguments": {}}}
+        messages = [{"role": "assistant", "content": "I will edit it.", "tool_calls": [call]}, {"role": "assistant", "content": "Done."}]
+        self.assertEqual(LocalOllama._format_messages(messages),
+                         [{"role": "assistant", "content": "", "tool_calls": [call]}, messages[1]])
+        self.assertEqual(messages[0]["content"], "I will edit it.")
         self.assertEqual(LocalOllama._format_tools([definition]), [{
             "type": "function",
             "function": {

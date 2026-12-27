@@ -95,8 +95,8 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests[0]["response_format"]["type"], "json_schema")
         after_tools = [item["role"] for item in self.requests[2]["messages"]]
         first = after_tools.index("tool")
-        self.assertEqual(after_tools[first - 1:first + 3], ["assistant", "tool", "tool", "system"])
-        self.assertEqual(self.requests[3]["messages"][-1]["role"], "system")  # completion_check's reminder
+        self.assertEqual(after_tools[first - 1:first + 3], ["assistant", "tool", "tool", "user"])
+        self.assertIn("Automatic message", self.requests[3]["messages"][-1]["content"])  # completion_check's reminder
 
     def test_messages_between_tool_results_move_after_them(self):
         call = {"function": {"name": "read_file", "arguments": {}}}

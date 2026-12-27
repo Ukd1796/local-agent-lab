@@ -135,7 +135,7 @@ class CompletionCheckTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[0]["tests"][0]["tests_after"], 1)
         self.assertEqual(events[1]["tests"][0]["new_tests"], ["ToolDispatchTests.test_malformed"])
         nudge = next(m["content"] for m in model.calls[-1]["messages"]
-                     if m.get("role") == "system" and "no new test will be collected" in str(m.get("content")))
+                     if m.get("role") == "user" and "no new test will be collected" in str(m.get("content")))
         self.assertIn("ToolDispatchTests (ends at line 14)", nudge)  # line numbers after the edit
         self.assertIn("unittest.TestCase", nudge)
 
@@ -175,11 +175,12 @@ class CompletionCheckTests(unittest.IsolatedAsyncioTestCase):
         events = completion_events(result)
         self.assertEqual([item["status"] for item in events], ["nudged", "complete"])
         self.assertEqual(events[0]["missing_files"], targets)
-        # The nudge reached the model as a system message right after the draft.
+        # The nudge comes right after the draft. As a system message, Ollama would move it to the top of the prompt.
         # (FakeOllama keeps a reference to the growing message list, so inspect its final state.)
         sent = model.calls[-1]["messages"]
         draft_index = sent.index({"role": "assistant", "content": PATCH_IN_TEXT})
-        self.assertEqual(sent[draft_index + 1]["role"], "system")
+        self.assertEqual(sent[draft_index + 1]["role"], "user")
+        self.assertTrue(sent[draft_index + 1]["content"].startswith("[Automatic message"))
         self.assertIn("local_agent_lab/research_state.py", sent[draft_index + 1]["content"])
         self.assertEqual(sent[draft_index + 2]["tool_calls"][0]["function"]["name"], "edit_file")
         # The draft and nudge are not kept in conversation history.

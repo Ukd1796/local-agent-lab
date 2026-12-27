@@ -94,8 +94,8 @@ class TurnContext:
         self.messages[self._keyed[key]] = {"role": "system", "content": content}
 
     def queue_message(self, content: str) -> None:
-        """Add a system message right after the current tool result (use from ``after_tool``)."""
-        self._queued.append({"role": "system", "content": content})
+        """Add an automatic message right after the current tool result (use from ``after_tool``)."""
+        self._queued.append(self.prompts.automatic_message(content))
 
     def take_queued(self) -> list[dict[str, Any]]:
         queued, self._queued = self._queued, []
