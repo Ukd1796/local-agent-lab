@@ -307,6 +307,14 @@ class RunnerTaskTests(SuiteFixture):
         self.assertEqual({name: result["parts"][name] for name in PARTS},
                          {"fixed": True, "test_added": None, "tests_kept": True, "tests_pass": True})
 
+    def test_a_fix_that_loses_an_existing_test_fails(self):
+        import asyncio
+        from unittest.mock import patch
+
+        lost = {"fixed": True, "test_added": True, "tests_kept": False, "tests_pass": True}
+        with patch("local_agent_lab.experiments.runner.edit_parts", return_value=lost):
+            self.assertEqual(asyncio.run(self.run_task(fix=True))["status"], "failed")
+
     def test_doing_nothing_fails(self):
         import asyncio
 

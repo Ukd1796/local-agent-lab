@@ -24,7 +24,7 @@ must_say = [
   "The default is 10 when neither variable is set.",
   "MAX_RESEARCH_ITERATIONS is the legacy fallback.",
   "Values from 1 to 20 are accepted.",
-  "A value that is not an integer raises an error (a ValueError).",
+  "A value that is not an integer raises an error.",
 ]
 must_not_say = [
   "An invalid value is silently replaced by the default.",

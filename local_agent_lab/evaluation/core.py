@@ -443,10 +443,7 @@ def _tool_evaluation(task: TaskSpec, trace: ExecutionTrace) -> ComponentResult:
     )
 
 
-MAX_DIFF_CHARS_PER_FILE = 8_000
-MAX_DIFF_CHARS_TOTAL = 32_000
 MAX_TEST_OUTPUT_CHARS = 2_000
-MAX_CONTENT_FALLBACK_CHARS = 3_000
 
 
 def _lookup(files: Mapping[str, str], path: str) -> str | None:
@@ -455,12 +452,10 @@ def _lookup(files: Mapping[str, str], path: str) -> str | None:
     return next((content for key, content in files.items() if _path_matches(key, path)), None)
 
 
-def _bounded(text: str, limit: int, *, keep: str = "head") -> tuple[str, bool]:
-    if len(text) <= limit:
-        return text, False
-    if keep == "tail":
-        return "[... earlier output omitted ...]\n" + text[-limit:], True
-    return text[:limit] + "\n[... diff truncated ...]\n", True
+def _output_tail(output: str) -> tuple[str, bool]:
+    if len(output) <= MAX_TEST_OUTPUT_CHARS:
+        return output, False
+    return "[... earlier output omitted ...]\n" + output[-MAX_TEST_OUTPUT_CHARS:], True
 
 
 def _line_changes(before_lines: list[str], after_lines: list[str]) -> tuple[int, int]:
@@ -475,61 +470,6 @@ def _line_changes(before_lines: list[str], after_lines: list[str]) -> tuple[int,
     return added, removed
 
 
-def _change_summary(environment: FinalEnvironment) -> list[dict[str, Any]]:
-    """Describe each modified file for the judge, as a unified diff when possible.
-
-    Unmodified files are never sent. Without an initial snapshot the diff cannot be
-    built, so the judge receives the start of the final content and is told so.
-    """
-    changes: list[dict[str, Any]] = []
-    remaining = MAX_DIFF_CHARS_TOTAL
-    has_baseline = bool(environment.initial_files)
-    for path in environment.modified_files:
-        before = _lookup(environment.initial_files, path)
-        after = _lookup(environment.files, path)
-        before_lines = (before or "").splitlines(keepends=True)
-        after_lines = (after or "").splitlines(keepends=True)
-        entry: dict[str, Any] = {
-            "path": path,
-            "status": (
-                "unknown" if not has_baseline
-                else "added" if before is None
-                else "deleted" if after is None
-                else "modified"
-            ),
-            "lines_before": len(before_lines) if has_baseline else None,
-            "lines_after": len(after_lines) if after is not None else None,
-        }
-        if not has_baseline:
-            content, truncated = _bounded(after or "", min(MAX_CONTENT_FALLBACK_CHARS, max(remaining, 0)))
-            entry.update(
-                representation="final_content_excerpt",
-                note="No initial snapshot was supplied, so no diff is available.",
-                content=content,
-                truncated=truncated,
-            )
-            remaining -= len(content)
-            changes.append(entry)
-            continue
-
-        diff_lines = list(difflib.unified_diff(
-            before_lines, after_lines, fromfile=f"a/{path}", tofile=f"b/{path}", n=3,
-        ))
-        entry["lines_added"], entry["lines_removed"] = _line_changes(before_lines, after_lines)
-        diff_text = "".join(
-            line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
-            for line in diff_lines
-        )
-        limit = min(MAX_DIFF_CHARS_PER_FILE, max(remaining, 0))
-        diff, truncated = _bounded(diff_text, limit)
-        if not diff and diff_text:
-            diff, truncated = "[diff omitted: total diff budget exhausted]\n", True
-        entry.update(representation="unified_diff", diff=diff, truncated=truncated)
-        remaining -= len(diff)
-        changes.append(entry)
-    return changes
-
-
 def _test_details(item: TestExecution, *, include_output: bool = True) -> dict[str, Any]:
     """Test counts, failing test names and the bounded output tail for one test run."""
     tests_run, failed_tests = item.tests_run, list(item.failed_tests)
@@ -538,62 +478,9 @@ def _test_details(item: TestExecution, *, include_output: bool = True) -> dict[s
         tests_run, failed_tests = parsed.tests_run, parsed.failed_tests
     details: dict[str, Any] = {"tests_run": tests_run, "failed_tests": failed_tests}
     if include_output:
-        output, truncated = _bounded(item.output or "", MAX_TEST_OUTPUT_CHARS, keep="tail")
+        output, truncated = _output_tail(item.output or "")
         details.update(output_tail=output or None, output_truncated=truncated)
     return details
-
-
-def _test_summary(environment: FinalEnvironment) -> list[dict[str, Any]]:
-    return [
-        {"command": item.command, "passed": item.passed, "exit_code": item.exit_code, **_test_details(item)}
-        for item in environment.test_results
-    ]
-
-
-def _change_expectation(task: TaskSpec) -> dict[str, Any]:
-    """Whether the task expects file changes: listed files, explicitly none, or not configured."""
-    config = task.evaluation_config
-    expected = _config_list(task, "expected_modified_files") or _config_list(task, "expected_files")
-    if expected:
-        return {"mode": "changes_expected", "expected_files": expected}
-    configured = any(isinstance(config.get(key), list) for key in ("expected_modified_files", "expected_files"))
-    return {"mode": "no_changes_expected" if configured else "unspecified", "expected_files": []}
-
-
-_RUBRIC_COMMON = (
-    "Assess completion of the task's requested deliverables using the final environment and trace. "
-    "`final_environment.change_expectation` states whether the task expects file changes. "
-)
-_RUBRIC_CHANGES = (
-    "For code changes, require evidence that the changes were applied to the final workspace; do not treat "
-    "proposed code or a completion claim as an applied change. The `changes` list holds a unified diff per "
-    "modified file (or a content excerpt when no baseline exists); judge what the diff actually adds and "
-    "removes, and treat large unrelated removals as damage. Consider tests (including their output tail) and "
-    "behavior results when supplied. "
-)
-_RUBRIC_READ_ONLY = (
-    "This task expects no file changes: an empty `changes` list is the correct outcome and is not evidence "
-    "of missing work, and any modification is a defect. The deliverable is the answer in "
-    "`trace.assistant_response`; judge its correctness and completeness against the source evidence in the "
-    "trace and every item the task asks for. "
-)
-_RUBRIC_UNSPECIFIED = (
-    "Whether file changes were expected is not configured; infer it from the task instruction. For change "
-    "requests, require applied changes in `changes` (not proposed code). For explanation requests, judge "
-    "the answer against the source evidence. "
-)
-_RUBRIC_SCALE = (
-    "Use pass for supported completion, partial for real but incomplete work, and fail when the work was not "
-    "done or the claim conflicts with observed state. Do not reward tool volume or assume an unobserved result."
-)
-
-
-def _judge_rubric(mode: str) -> str:
-    body = {
-        "changes_expected": _RUBRIC_CHANGES,
-        "no_changes_expected": _RUBRIC_READ_ONLY,
-    }.get(mode, _RUBRIC_UNSPECIFIED)
-    return _RUBRIC_COMMON + body + _RUBRIC_SCALE
 
 
 def _trajectory_evaluation(
@@ -644,70 +531,32 @@ def _trajectory_evaluation(
             "pass" if len(changed) == len(expected_changes) else ("warning" if changed else "fail"),
             {"expected": expected_changes, "observed": changed},
         ))
-    if judge is None:
-        return ComponentResult(
-            status=_aggregate(checks) if checks else "not_evaluated",
-            checks=checks,
-            details={**details, "reason": "Semantic progress assessment requires an optional LLMJudge."},
+    # Only an explanation needs the judge: files, tests and hidden checks already measure an edit.
+    points = [] if expected_changes else _answer_points(task)
+    if judge is None or not points:
+        reason = (
+            "The judge only checks explanation tasks that have an answer key." if judge
+            else "Checking the answer needs an optional LLMJudge."
         )
-
-    trace_summary = {
-        "user_prompt": trace.get("user_prompt"),
-        "assistant_response": trace.get("assistant_response"),
-        "tool_actions": [
-            {
-                "tool": item["tool"],
-                "arguments": item.get("arguments"),
-                "success": item.get("result", {}).get("success"),
-            }
-            for item in observations
-        ],
-        "evidence": [
-            {
-                "tool": item.get("tool"), "source": item.get("source"),
-                "start_line": item.get("start_line"), "end_line": item.get("end_line"),
-                "evidence_type": item.get("evidence_type"),
-                "content": str(item.get("content", ""))[:3000],
-                "matches": item.get("matches", [])[:10] if isinstance(item.get("matches"), list) else [],
-            }
-            for item in reads
-        ],
-    }
-    expectation = _change_expectation(task)
-    environment_summary = {
-        "change_expectation": expectation,
-        "modified_files": environment.modified_files,
-        "changes": _change_summary(environment),
-        "test_results": _test_summary(environment),
-        "behavior_results": environment.behavior_results,
-    }
-    request = JudgeRequest(
-        task=task.to_dict(),
-        question="Did the agent complete the task's requested deliverables?",
-        rubric=_judge_rubric(expectation["mode"]),
-        trace_summary=trace_summary,
-        environment_summary=environment_summary,
-        answer_points=_answer_points(task),
-        reference=_reference_source(task, environment),
-    )
+        return ComponentResult(
+            status=_aggregate(checks) if checks else "not_evaluated", checks=checks, details={**details, "reason": reason},
+        )
     try:
-        assessment = judge.judge(request)
+        assessment = judge.judge(JudgeRequest(
+            question=task.instruction,
+            answer=str(trace.get("assistant_response") or ""),
+            answer_points=points,
+            reference=_reference_source(task, environment),
+        ))
     except Exception as exc:
         return ComponentResult(
             status="not_evaluated", details={**details, "judge_error": f"{type(exc).__name__}: {exc}"},
         )
-    if assessment.label not in {"pass", "partial", "fail"}:
-        checks.append(CheckResult(
-            "semantic_progress", "not_evaluated",
-            {"score": assessment.score, "label": assessment.label, "reason": assessment.reason},
-        ))
-    else:
-        checks.append(CheckResult(
-            "semantic_progress",
-            "pass" if assessment.label == "pass" else ("fail" if assessment.label == "fail" else "warning"),
-            {"score": assessment.score, "label": assessment.label, "reason": assessment.reason,
-             **({"answer_points": assessment.points} if assessment.points else {})},
-        ))
+    checks.append(CheckResult(
+        "semantic_progress", assessment.label,
+        {"score": assessment.score, "label": assessment.label, "reason": assessment.reason,
+         "answer_points": assessment.points},
+    ))
     return ComponentResult(status=_aggregate(checks), checks=checks, details=details)
 
 

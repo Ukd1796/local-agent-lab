@@ -73,7 +73,7 @@ difficulty = "easy"
 order = 1
 instruction = "Fix parse_date so that ... Add a regression test."
 context = "Relevant source: src/dates.py; tests: tests/test_dates.py."
-constraints = ["Do not change the public signature."]   # read by the LLM judge
+constraints = ["Do not change the public signature."]   # extra requirements
 
 [expect]
 behavior = "What is true when the task is done."
@@ -102,9 +102,9 @@ Test the behaviour the instruction asks for rather than one implementation, so t
 For example, `task-spec-required-field-validation` accepts a validation method under any name.
 
 **The answer key** decides whether a read-only answer is right. The LLM judge gets the reference lines and the
-statements, without being told which are mistakes, and says which ones the answer makes; the pass or fail is
-computed from that. Only list what the instruction asks for, one fact per statement: a wrong or unfair key
-mis-scores every run.
+statements, without being told which are mistakes, and says which ones the answer makes, with a quote for each.
+A statement counts only if its quote is in the answer, and the pass or fail is computed from that. Only list
+what the instruction asks for, one fact per statement: a wrong or unfair key mis-scores every run.
 
 **The reference solution** is a `git diff` made at the pinned commit. It's used only by `validate`.
 
@@ -138,14 +138,16 @@ Run it after writing a task, and whenever you move a suite to a new commit.
 
 1. The suite's tests run before and after the agent.
 2. The hidden checks run, and are recorded as `suite_checks` in `evaluation.json`.
-3. The evaluator scores the trace: expected and forbidden files, evidence, tools, recovery, and the optional
-   LLM judge.
+3. The evaluator scores the trace: expected and forbidden files, evidence, tools and recovery.
+4. For a read-only task, the optional LLM judge checks the answer against the answer key. It never scores an
+   edit task: the tests, hidden checks and parts below measure those directly.
 
-A task **passes** only if the tests pass, the checks pass (when the task has them), and the evaluator passes.
+A task **passes** only if the tests pass, the checks pass (when the task has them), the evaluator passes, and
+for an edit task every part below is true.
 
 For an edit task, `evaluation.json` and `summary.md` also list the parts separately: `fixed` (hidden checks),
-`test_added`, `tests_kept` (no existing test removed or renamed) and `tests_pass`. They explain the status and
-do not change it.
+`test_added` (when the task expects a test; with unittest, only tests in a class count, because it runs no
+others), `tests_kept` (no existing test removed or renamed) and `tests_pass`.
 
 ## Other suites
 

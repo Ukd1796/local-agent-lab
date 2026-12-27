@@ -21,7 +21,7 @@ lines = [66, 109]
 [expect.answer_key]
 must_say = [
   "Read-file content is shortened until the result fits the limit, with a marker or flag saying that it was truncated.",
-  "Search matches are reduced to fit: at most 10 are kept, with shortened text, and the result is marked as truncated.",
+  "Search matches are reduced until they fit the limit, and the result is marked as truncated.",
   "When neither case applies, the result becomes a truncated flag with a preview of the start of the original.",
 ]
 must_not_say = [
