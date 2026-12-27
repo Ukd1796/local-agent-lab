@@ -50,6 +50,18 @@ class LocalOllama:
                 formatted.append(tool)
         return formatted
 
+    @staticmethod
+    def _format_messages(messages: list[Any]) -> list[Any]:
+        """Leave out the text of replies that also call tools.
+
+        Templates such as qwen3's print a reply's text or its tool calls, never both, so with the text
+        the model could not see its own calls.
+        """
+        return [
+            {**message, "content": ""} if isinstance(message, dict) and message.get("tool_calls") else message
+            for message in messages
+        ]
+
     async def check_model(self) -> None:
         """Check that Ollama responds and the configured model is present."""
         response = await self.client.list()
@@ -136,7 +148,7 @@ class LocalOllama:
     ) -> Any:
         options: dict[str, Any] = {
             "model": self.settings.ollama_model,
-            "messages": messages,
+            "messages": self._format_messages(messages),
             "stream": False,
             "options": self._model_options(),
         }
@@ -160,7 +172,7 @@ class LocalOllama:
         """Yield Ollama chat chunks, including separate thinking and answer text."""
         options: dict[str, Any] = {
             "model": self.settings.ollama_model,
-            "messages": messages,
+            "messages": self._format_messages(messages),
             "stream": True,
             "think": think,
             "options": self._model_options(),

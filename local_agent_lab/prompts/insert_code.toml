@@ -1,0 +1,10 @@
+# insert_code: the sentence it adds to edit_file, and the advice after a failed attempt to add code.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[tool]
+edit_file = "For a whole new function, method, test or class in a Python file, use insert_code instead. "
+
+[text]
+failed_edit = " To add new code such as $names, use insert_code: it needs only the path, the name of an existing function or class (after), and the new code.$where"
+where = " For a new test in this file, set after to $classes."
+reminder = " To add a whole new test, function or class to a Python file, use insert_code: give it the path, the name of an existing test, function or class (after), and the new code."

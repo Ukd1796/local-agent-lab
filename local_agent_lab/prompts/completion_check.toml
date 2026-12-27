@@ -2,4 +2,4 @@
 # Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
 
 [text]
-missing_files = "Task State lists files to modify that have not been changed in this turn: $files. Your last reply described work without applying it. Apply the remaining changes now with edit_file (or write_file for a new file), then give your final answer. If a listed file needs no change, say why in the final answer."
+missing_files = "Task State lists files to modify that have not been changed in this turn: $files. Your last reply described work without applying it. Apply the remaining changes now (edit_file changes an existing file, write_file creates a new one), then give your final answer. If a listed file needs no change, say why in the final answer."

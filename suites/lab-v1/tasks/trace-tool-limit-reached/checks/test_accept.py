@@ -66,7 +66,8 @@ class ToolLimitReached(unittest.TestCase):
         values = list(limit_events[0].data.values())
         self.assertIn(LIMIT, values, "the event should include the configured limit")
         tool_calls = sum(1 for event in events if kind(event) == "tool_call")
-        self.assertIn(tool_calls, values, "the event should include the number of tool calls made")
+        self.assertEqual(tool_calls, LIMIT)  # One call per turn, so the limit and the count are the same number.
+        self.assertGreaterEqual(values.count(LIMIT), 2, "the event should include both the limit and the number of tool calls made")
         last_request = max(event.sequence for event in events if kind(event) == "model_request")
         self.assertLess(limit_events[0].sequence, last_request)
         self.assertEqual(result.answer, "Final answer.")

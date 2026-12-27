@@ -132,10 +132,11 @@ class RunTrace:
     # Code, prompt, model and settings fingerprint (see local_agent_lab.provenance).
     run_context: dict[str, Any] = field(default_factory=dict)
     events: list[TraceEvent] = field(default_factory=list)
+    # Keep edit text and tool errors. Experiments set this; in a user's own workspace they stay out.
+    record_edits: bool = False
 
-    _SENSITIVE_ARGUMENTS: ClassVar[set[str]] = {
-        "content", "old_text", "new_text", "api_key", "token", "authorization",
-    }
+    _EDIT_ARGUMENTS: ClassVar[set[str]] = {"content", "old_text", "new_text", "code"}
+    _SENSITIVE_ARGUMENTS: ClassVar[set[str]] = {*_EDIT_ARGUMENTS, "api_key", "token", "authorization"}
 
     def emit(self, kind: TraceEventKind, **data: Any) -> TraceEvent:
         event = TraceEvent(
@@ -216,15 +217,15 @@ class RunTrace:
         self.record_tool_evidence(record)
         return record
 
-    @classmethod
-    def _safe_arguments(cls, key: str, value: Any) -> Any:
-        if key.casefold() in cls._SENSITIVE_ARGUMENTS:
+    def _safe_arguments(self, key: str, value: Any) -> Any:
+        hidden = self._SENSITIVE_ARGUMENTS - (self._EDIT_ARGUMENTS if self.record_edits else set())
+        if key.casefold() in hidden:
             return {"redacted": True, "chars": len(value) if isinstance(value, str) else None}
         if isinstance(value, dict):
-            return {str(child_key): cls._safe_arguments(str(child_key), child_value)
+            return {str(child_key): self._safe_arguments(str(child_key), child_value)
                     for child_key, child_value in value.items()}
         if isinstance(value, list):
-            return [cls._safe_arguments("", item) for item in value]
+            return [self._safe_arguments("", item) for item in value]
         if value is None or isinstance(value, (str, int, float, bool)):
             return value
         return str(value)
@@ -251,12 +252,14 @@ class RunTrace:
         except (TypeError, json.JSONDecodeError):
             payload = None
         success = isinstance(payload, dict) and "error" not in payload
+        error = {"error": payload["error"]} if self.record_edits and isinstance(payload, dict) and not success else {}
         self.emit(
             TraceEventKind.TOOL_RESULT,
             tool=tool,
             success=success,
             result_chars=len(result),
             model_result_truncated=model_result_truncated,
+            **error,
         )
         next_id = sum(event.kind == TraceEventKind.TOOL_EVIDENCE for event in self.events) + 1
         record = ToolEvidenceRecord.from_tool_result(f"E{next_id}", tool, result)

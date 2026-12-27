@@ -91,6 +91,7 @@ class SuiteFixture(unittest.TestCase):
             context = "Relevant source: calc.py."
             [expect]
             files = {list(files)!r}
+            forbidden_files = [".env"]
         """.replace("'", '"'))
         write(root / "checks/test_accept.py", f"""
             import unittest
@@ -195,6 +196,24 @@ class RunningTests(SuiteFixture):
             self.assertEqual(sorted(path.name for path in workspace.iterdir()), ["calc.py", "tests"])
         self.assertIsNone(suite.score(suite.task("explain-add"), self.base).passed)
 
+    def test_a_failing_subtest_names_its_check(self):
+        suite = load_suite(self.suite_root)
+        task = suite.task("fix-add")
+        write(self.suite_root / "tasks/fix-add/checks/test_accept.py", """
+            import unittest
+
+
+            class Accept(unittest.TestCase):
+                def test_values(self):
+                    for value in (1, 2):
+                        with self.subTest(value=value):
+                            self.assertEqual(value, 1)
+        """)
+        with tempfile.TemporaryDirectory() as temp:
+            score = suite.score(task, suite.prepare(task, Path(temp)))
+        self.assertEqual([(check.name, check.passed) for check in score.checks], [("Accept.test_values", False)])
+        self.assertIn("2 != 1", score.checks[0].details)
+
     def test_a_crashing_check_file_fails_instead_of_passing(self):
         write(self.suite_root / "tasks/fix-add/checks/test_broken.py", "import does_not_exist\n")
         suite = self.suite()
@@ -277,7 +296,7 @@ class SuiteCommandTests(SuiteFixture):
 class RunnerTaskTests(SuiteFixture):
     """The runner's per-task path: workspace, agent, tests, hidden checks and evaluator together."""
 
-    async def run_task(self, fix: bool) -> dict:
+    async def run_task(self, fix: bool, extra: str | None = None) -> dict:
         from types import SimpleNamespace
         from local_agent_lab.experiments.runner import _run_task
 
@@ -291,6 +310,8 @@ class RunnerTaskTests(SuiteFixture):
             async def ask(self, prompt, on_event=None):
                 if fix:
                     (workspace / "calc.py").write_text(FIXED, encoding="utf-8")
+                if extra:
+                    write(workspace / extra, "import calc\n")
                 return SimpleNamespace(answer="Done.", trace=None)
 
         with tempfile.TemporaryDirectory() as temp:
@@ -306,6 +327,15 @@ class RunnerTaskTests(SuiteFixture):
         self.assertEqual(result["status"], "passed")
         self.assertEqual({name: result["parts"][name] for name in PARTS},
                          {"fixed": True, "test_added": None, "tests_kept": True, "tests_pass": True})
+
+    def test_other_files_do_not_decide_the_result_but_forbidden_ones_do(self):
+        import asyncio
+
+        # gpt-4o met every part on two tasks, but put its test in a new file.
+        result = asyncio.run(self.run_task(fix=True, extra="tests/test_more.py"))
+        self.assertEqual(result["status"], "passed")
+        self.assertIn("tests/test_more.py", result["changed_files"])
+        self.assertEqual(asyncio.run(self.run_task(fix=True, extra=".env"))["status"], "failed")
 
     def test_a_fix_that_loses_an_existing_test_fails(self):
         import asyncio

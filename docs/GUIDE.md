@@ -43,7 +43,7 @@ flowchart TD
 1. `Agent` updates task state, classifies workspace-specific requests, and prepares the conversation context.
 2. `Runtime` owns the bounded model/tool cycle. It sends provider-neutral tool definitions from `ToolInterface` through `ModelClient`, processes model responses, and dispatches calls.
 3. The built-in `ToolDispatcher` implements `ToolInterface`. `LocalOllama` implements `ModelClient` and converts generic tool definitions into Ollama's request schema.
-4. `RunTrace` records model requests and responses, dispatched tool calls and results, workspace inventory, and extracted evidence. Tool-call events record the arguments passed to each tool with sensitive fields redacted. Evidence events use stable IDs; file text, search matches, and inventory paths are stored in the trace. `TurnResult` returns the trace, which can be serialized with `RunTrace.to_dict()`.
+4. `RunTrace` records model requests and responses, dispatched tool calls and results, workspace inventory, and extracted evidence. Tool-call events record the arguments passed to each tool with sensitive fields redacted; experiment traces keep the text of edits and tool errors, so that failed edits can be studied. Evidence events use stable IDs; file text, search matches, and inventory paths are stored in the trace. `TurnResult` returns the trace, which can be serialized with `RunTrace.to_dict()`.
 5. For workspace requests, the prompt guides the model to inspect source files; search matches help locate relevant lines but are not treated as proof of surrounding behavior. A successful source read is recorded in the trace and cited in the answer, but no claim evaluator currently checks the answer against it.
 
 The task-state updater and answer generation use the same configured model. The `ModelClient` interface creates a seam for other adapters; role-specific model selection is not configured yet.
@@ -140,6 +140,7 @@ The CLI may display model-generated `Thinking:` content. Treat it as generated t
 | `read_file` | Reads a UTF-8 file or an inclusive 1-based line range. Files over 256 KB are rejected. |
 | `write_file` | Creates or replaces a workspace file when selected by the model after an explicit user request. |
 | `edit_file` | Replaces one exact text block in an existing workspace file; the old text must match exactly once. |
+| `insert_code` | Adds whole functions, methods or classes to a Python file, after a definition given by name. Only with the `insert_code` scaffold. |
 
 Workspace path checks reject absolute paths, `..`, symlinks, excluded dependency/build directories, and `.env` secrets. The filesystem tools skip common generated directories and bound file listing and search operations.
 
@@ -149,7 +150,7 @@ Workspace path checks reject absolute paths, `..`, symlinks, excluded dependency
 - Prompts and tool results are sent to the Ollama API at `OLLAMA_HOST`. The default host is local (`http://localhost:11434`), but a custom host may be remote. Treat workspace text accordingly.
 - Web search sends the search query to Tavily over HTTPS. The API key is read from the environment or `.env` and is not printed by the client.
 - The agent keeps conversation, task, and research state in process memory. `/reset` clears it; the state is not persisted by the agent across restarts.
-- `write_file` and `edit_file` can change files under the workspace root. The agent is instructed to use them only for explicit change requests; review any proposed file changes.
+- `write_file`, `edit_file` and `insert_code` can change files under the workspace root. The agent is instructed to use them only for explicit change requests; review any proposed file changes.
 
 ## Evidence and trace
 

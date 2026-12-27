@@ -43,7 +43,10 @@ class ReadJsonTool(unittest.TestCase):
     def test_returns_parsed_values(self):
         for path, value in (("object.json", {"a": [1, {"b": None}]}), ("array.json", [1, 2, 3]), ("scalar.json", "text")):
             with self.subTest(path=path):
-                self.assertEqual(self.call(path), value)
+                result = self.call(path)
+                # The value itself, or a field of a result object, as read_file returns its content.
+                fields = list(result.values()) if isinstance(result, dict) else []
+                self.assertTrue(result == value or value in fields, result)
 
     def test_errors_are_structured(self):
         for path in ("bad.json", "missing.json", "../outside.json", ".env"):

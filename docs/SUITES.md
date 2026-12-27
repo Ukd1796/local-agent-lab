@@ -99,7 +99,8 @@ failure_modes = ["..."]
 **Hidden checks** are ordinary `unittest` files. They run after the agent finishes, from a copy outside the
 workspace, with the workspace as the working directory and on `PYTHONPATH`. The agent never sees them.
 Test the behaviour the instruction asks for rather than one implementation, so that any correct fix passes.
-For example, `task-spec-required-field-validation` accepts a validation method under any name.
+Check nothing the instruction leaves out; where it is vague, accept any reasonable reading.
+For example, `task-spec-required-field-validation` accepts any validation method, or validation when the object is created.
 
 **The answer key** decides whether a read-only answer is right. The LLM judge gets the reference lines and the
 statements, without being told which are mistakes, and says which ones the answer makes, with a quote for each.
@@ -138,16 +139,19 @@ Run it after writing a task, and whenever you move a suite to a new commit.
 
 1. The suite's tests run before and after the agent.
 2. The hidden checks run, and are recorded as `suite_checks` in `evaluation.json`.
-3. The evaluator scores the trace: expected and forbidden files, evidence, tools and recovery.
+3. The evaluator reports on the trace: expected and forbidden files, evidence, tools and recovery.
 4. For a read-only task, the optional LLM judge checks the answer against the answer key. It never scores an
    edit task: the tests, hidden checks and parts below measure those directly.
 
-A task **passes** only if the tests pass, the checks pass (when the task has them), the evaluator passes, and
-for an edit task every part below is true.
+An edit task **passes** when every part below is true and no forbidden file changed:
+- `fixed`: the hidden checks pass;
+- `test_added`: there is a new test, in any test file (when the task expects one). With unittest, only tests in a
+  class with a base class count, because it runs no others;
+- `tests_kept`: no existing test was removed or renamed;
+- `tests_pass`: the suite's tests pass, including the new ones.
 
-For an edit task, `evaluation.json` and `summary.md` also list the parts separately: `fixed` (hidden checks),
-`test_added` (when the task expects a test; with unittest, only tests in a class count, because it runs no
-others), `tests_kept` (no existing test removed or renamed) and `tests_pass`.
+Which files and tools the agent used is reported, but doesn't decide the result: there is more than one good
+way to make a change. A read-only task passes when the evaluator and, if used, the judge pass it.
 
 ## Other suites
 

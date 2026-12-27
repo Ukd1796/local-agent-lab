@@ -1,0 +1,16 @@
+# tests_pass_check: the reminder when tests fail after the agent's edits ($details holds the shortened test output).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+failing = '''
+The tests were run after your changes, and $count now fail:
+
+$details
+
+Find out whether the test or the code is wrong, and fix that with edit_file. Each test must still check the requested behavior: do not delete a test, or remove its checks, only to make it pass. Then give your final answer.'''
+not_finished = '''
+The tests were run after your changes and did not finish properly:
+
+$details
+
+Fix the cause with edit_file, then give your final answer.'''

@@ -121,6 +121,12 @@ A **setup** is one model with one profile. Name several of each, and repeat ever
   --profile full,minimal --repeats 5 --no-think --num-ctx 32k
 ```
 
+To compare with a hosted model, use the `openai:` prefix. It needs `OPENAI_API_KEY` in `.env`, and the calls cost money:
+
+```bash
+.venv/bin/agent-lab experiment --tasks edits --profile minimal --models openai:gpt-4o
+```
+
 - **Seeds:** repeat 1 uses seed 1, repeat 2 uses seed 2, and so on, for every setup. A seed makes a run
   repeatable (usually, on the same machine and Ollama version); it does not make one run representative. Running
   the same command again repeats the same samples, so use another base such as `--seed 101` for new ones. If a

@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .insert_code import insert_definitions
+
 
 IGNORED_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
@@ -311,3 +313,20 @@ class WorkspaceFiles:
             raise ValueError(f"edited file exceeds the {MAX_FILE_BYTES}-byte limit")
         path.write_text(updated, encoding="utf-8")
         return {"path": Path(relative).as_posix(), "replacements": 1, "bytes_written": len(updated.encode("utf-8"))}
+
+    def insert_code(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Add whole functions, methods or classes to a Python file, after a named definition."""
+        relative = str(arguments.get("path", ""))
+        after, code = arguments.get("after"), arguments.get("code")
+        if not isinstance(after, str):
+            raise ValueError("after must name an existing function, method or class in the file")
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError("code must be the new function, method or class")
+        path = self._resolve(relative)
+        if path.suffix != ".py":
+            raise ValueError("insert_code supports Python (.py) files; use edit_file for other files")
+        updated, details = insert_definitions(self._text_file(path), after, code)
+        if len(updated.encode("utf-8")) > MAX_FILE_BYTES:
+            raise ValueError(f"edited file exceeds the {MAX_FILE_BYTES}-byte limit")
+        path.write_text(updated, encoding="utf-8")
+        return {"path": Path(relative).as_posix(), **details}

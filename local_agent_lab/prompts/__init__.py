@@ -162,6 +162,14 @@ class PromptLibrary:
         except KeyError as exc:
             raise PromptError(f"Prompt {prompt_id} needs a value for ${exc.args[0]}") from None
 
+    def automatic_message(self, text: str) -> dict[str, str]:
+        """A message the harness adds during a turn, such as a reminder.
+
+        It is a user message, marked as automatic: Ollama moves every system message to the top of the
+        prompt, so the model would read a reminder before the work it is about.
+        """
+        return {"role": "user", "content": self.text("base.automatic_message", text=text)}
+
     def fragment_order(self, owners: list[str] | tuple[str, ...] | None = None) -> list[Fragment]:
         """System-prompt fragments of ``owners`` (default: the enabled ones), placed by their anchors."""
         owners = tuple(self.enabled if owners is None else owners)

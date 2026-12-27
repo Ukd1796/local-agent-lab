@@ -6,7 +6,7 @@ from dataclasses import asdict
 
 from local_agent_lab.scaffolds.research_state import ResearchStateManager
 
-SMALL = 50  # "A small fixed cap": anything up to this is accepted.
+SMALL = 100  # "A small fixed cap" gives no number: accept any round figure up to this.
 
 
 class ResearchStateCap(unittest.TestCase):

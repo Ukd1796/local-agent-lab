@@ -262,7 +262,7 @@ class Runtime:
                     nudges += 1
                     # Transient: kept in this request's context, not in conversation history.
                     messages.append({"role": "assistant", "content": content})
-                    messages.append({"role": "system", "content": nudge})
+                    messages.append(ctx.prompts.automatic_message(nudge))
                     continue
                 answer = content.strip() or "Qwen returned an empty response. Please try again."
                 return RuntimeResult(answer, trace, called_tools, tool_results)
@@ -279,7 +279,7 @@ class Runtime:
                 blocked = await scaffolds.before_tool(ctx, call) if scaffolds and ctx else None
                 call.result = blocked if blocked is not None else await self.tools.dispatch(name, arguments)
                 if ctx is not None:
-                    if name in {"edit_file", "write_file"} and isinstance(arguments, dict) and call.succeeded:
+                    if name in {"edit_file", "write_file", "insert_code"} and isinstance(arguments, dict) and call.succeeded:
                         ctx.modified_paths.append(str(arguments.get("path", "")))
                     if scaffolds:
                         scaffolds.after_tool(ctx, call)
@@ -306,11 +306,8 @@ class Runtime:
                 if on_event:
                     on_event("tool_end", name)
 
-        final_instruction = {
-            "role": "system",
-            "content": (ctx.prompts if ctx is not None else PromptLibrary.default()).text("base.tool_limit"),
-        }
-        messages.append(final_instruction)
+        prompts = ctx.prompts if ctx is not None else PromptLibrary.default()
+        messages.append(prompts.automatic_message(prompts.text("base.tool_limit")))
         final_message_index = len(messages) - 1
         content, _ = await self._reply(
             trace, messages, tools=None, on_event=on_event,
