@@ -11,12 +11,10 @@ class MalformedUpstreamResults(unittest.TestCase):
         with patch("local_agent_lab.tools.dispatcher.search_tavily", return_value=payload):
             return _search("query", 5, None, None)
 
-    def test_malformed_results_give_an_empty_list_and_a_warning(self):
-        for malformed in (None, "not-a-list", {"item": 1}, 7):
-            with self.subTest(results=malformed):
-                result = self.search({"results": malformed})
-                self.assertEqual(result["results"], [])
-                self.assertTrue(result["warnings"])
+    def test_null_results_give_an_empty_list_and_a_warning(self):
+        result = self.search({"results": None})  # The instruction names only null.
+        self.assertEqual(result["results"], [])
+        self.assertTrue(result["warnings"])
 
     def test_valid_results_are_still_filtered(self):
         result = self.search({"results": [

@@ -313,6 +313,13 @@ def _model_call_failed(trace: dict[str, Any]) -> bool:
     )
 
 
+def _changed_forbidden(evaluation: dict[str, Any]) -> bool:
+    return any(
+        check["name"] == "forbidden_files_unchanged" and check["status"] == "fail"
+        for check in evaluation["task_outcome"]["checks"]
+    )
+
+
 async def _run_task(
     suite: Suite, task: SuiteTask, workspace: Path, agent: Agent, run_dir: Path, judge: OpenAIJudge | None,
     *, seed: int | None = None, labels: dict[str, Any] | None = None,
@@ -387,6 +394,8 @@ async def _run_task(
     unchecked_answer = judge is not None and not task.edits and not judged
     status = (
         "error" if error else
+        ("passed" if parts_met(parts) and not _changed_forbidden(evaluation) else "failed")
+        if parts and parts["fixed"] is not None else
         "inconclusive" if unchecked_answer and evaluation["overall_status"] == "passed" else
         "passed" if passed_tests and evaluation["overall_status"] == "passed" else
         "failed" if evaluation["overall_status"] == "failed" or not passed_tests else

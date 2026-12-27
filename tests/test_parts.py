@@ -33,6 +33,13 @@ class PartsTests(unittest.TestCase):
         self.assertTrue(parts(after)["test_added"])
         self.assertFalse(parts(after, in_classes_only=True)["test_added"])
 
+    def test_with_unittest_a_class_without_a_base_does_not_count(self):
+        # An 8B run on research-state-small-cap: unittest never ran its test.
+        for header, counted in (("class New:", False), ("class New(unittest.TestCase):", True), ("class New(T):", True)):
+            after = BEFORE["tests/test_a.py"] + f"\n{header}\n    def test_three(self): pass\n"
+            with self.subTest(header):
+                self.assertEqual(parts(after, in_classes_only=True)["test_added"], counted)
+
     def test_every_part_that_applies_must_be_met(self):
         added = BEFORE["tests/test_a.py"] + "    def test_three(self): pass\n"
         self.assertTrue(parts_met(parts(added)))

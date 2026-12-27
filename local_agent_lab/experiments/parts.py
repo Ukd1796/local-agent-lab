@@ -1,6 +1,7 @@
 """The separate parts of an edit task: was the bug fixed, was a test added, does everything still pass.
 
-One pass or fail hides which part went wrong. A run passes only if every part that applies is true.
+One pass or fail hides which part went wrong. A run passes if every part that applies is true and it changed no
+forbidden file. How it got there (which files, which tools) is reported but does not decide the result.
 """
 
 from __future__ import annotations
@@ -20,13 +21,15 @@ def is_test_file(path: str) -> bool:
 def test_names(files: dict[str, str], *, in_classes_only: bool = False) -> set[str]:
     """``path::Class.test_name`` for every test in the test files. A file that does not parse has none.
 
-    ``in_classes_only`` leaves out plain test functions, which unittest never runs.
+    ``in_classes_only`` leaves out what unittest never runs: plain functions, and classes without a base class.
     """
     names: set[str] = set()
 
     def visit(node: ast.AST, path: str, scope: tuple[str, ...]) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.ClassDef):
+                if in_classes_only and not child.bases:
+                    continue
                 visit(child, path, (*scope, child.name))
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith("test"):
                 if in_classes_only and not scope:

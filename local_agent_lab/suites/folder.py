@@ -34,6 +34,10 @@ CHECK_TIMEOUT_SECONDS = 300
 _RESULT_LINE = re.compile(r"^(?P<test>\w+) \((?P<where>[\w.]+)\)(?:\n.*?)? \.\.\. (?P<status>ok|FAIL|ERROR|skipped.*|expected failure|unexpected success)$", re.M)
 
 
+# Failures inside a subTest have no result line of their own, only this heading.
+_FAILURE_HEADING = re.compile(r"^(?:FAIL|ERROR): (?P<test>\w+) \((?P<where>[\w.]+)\)", re.M)
+
+
 def _check_name(test: str, where: str) -> str:
     """``Class.test`` from unittest's verbose ``test (module.Class.test)`` (or ``(module.Class)``) line."""
     qualified = where if where.endswith("." + test) else f"{where}.{test}"
@@ -238,11 +242,12 @@ class FolderSuite(Suite):
             code, output = run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(copy), "-t", str(copy), "-v"], workspace,
             )
-        checks = [
-            CheckOutcome(_check_name(match["test"], match["where"]), match["status"] == "ok")
-            for match in _RESULT_LINE.finditer(output)
-            if not match["status"].startswith("skipped")
-        ]
+        failed = {_check_name(match["test"], match["where"]) for match in _FAILURE_HEADING.finditer(output)}
+        passed = {
+            _check_name(match["test"], match["where"]): match["status"] == "ok"
+            for match in _RESULT_LINE.finditer(output) if not match["status"].startswith("skipped")
+        }
+        checks = [CheckOutcome(name, passed.get(name, False) and name not in failed) for name in {**passed, **dict.fromkeys(failed)}]
         if not checks or code != 0 and all(check.passed for check in checks):
             # The checks could not be collected or crashed outside a test: report the output.
             checks.append(CheckOutcome("checks_ran", False, output[-2_000:]))
