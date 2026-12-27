@@ -42,7 +42,8 @@ from local_agent_lab.core.agent import Agent  # noqa: E402
 from local_agent_lab.config import NUM_CTX_PRESETS, SAMPLING, Settings, add_sampling_arguments, parse_num_ctx  # noqa: E402
 from local_agent_lab.experiments.parts import edit_parts, is_test_file, parts_met  # noqa: E402
 from local_agent_lab.experiments.summary import markdown, summarize  # noqa: E402
-from local_agent_lab.models import LocalOllama  # noqa: E402
+from local_agent_lab.models import LocalOllama, OpenAIChat  # noqa: E402
+from local_agent_lab.models.openai_chat import CONTEXT_TOKENS, PREFIX as OPENAI_PREFIX  # noqa: E402
 from local_agent_lab.suites import DEFAULT_SUITE, Suite, SuiteError, SuiteTask, load_suite  # noqa: E402
 from local_agent_lab.suites.folder import python_command, test_environment  # noqa: E402
 from local_agent_lab.scaffolds.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
@@ -136,7 +137,7 @@ class Setup:
     model_name: str
     profile: profiles.ResolvedProfile
     settings: Settings
-    client: LocalOllama
+    client: LocalOllama | OpenAIChat
     root: Path
     placement: dict[str, Any] = field(default_factory=dict)
 
@@ -176,6 +177,19 @@ def _saved_result(run_dir: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
+def _client(settings: Settings, explicit: dict[str, Any]) -> tuple[Settings, LocalOllama | OpenAIChat]:
+    """The model's client, and the settings that really apply to it."""
+    if not settings.ollama_model.startswith(OPENAI_PREFIX):
+        return settings, LocalOllama(settings)
+    unsupported = [name for name in ("num_ctx", "top_k") if explicit.get(name) is not None]
+    if explicit.get("ollama_think"):
+        unsupported.append("think")
+    if unsupported:
+        raise profiles.ProfileError(f"{settings.ollama_model} does not support: {', '.join(unsupported)}")
+    settings = replace(settings, ollama_think=False, num_ctx=CONTEXT_TOKENS, top_k=None)
+    return settings, OpenAIChat(settings)
+
+
 def _build_setups(models: list[str], profile_names: list[str | None], harness: dict[str, Any], run_root: Path) -> list[Setup]:
     setups: list[Setup] = []
     for model_name in models:
@@ -185,7 +199,8 @@ def _build_setups(models: list[str], profile_names: list[str | None], harness: d
             root = run_root / _safe_name(model_name) / _safe_name(profile.name)
             if any(item.root == root for item in setups):
                 raise profiles.ProfileError(f"{model_name} with profile {profile.name} is listed twice")
-            setups.append(Setup(model_name, profile, settings, LocalOllama(settings), root))
+            settings, client = _client(settings, harness["explicit"])
+            setups.append(Setup(model_name, profile, settings, client, root))
     return setups
 
 
