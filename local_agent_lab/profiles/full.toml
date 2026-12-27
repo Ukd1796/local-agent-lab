@@ -9,6 +9,7 @@ scaffolds = [
     "compile_guard",
     "edit_hints",
     "insert_code",
+    "repeated_edit_warning",
     "reading_strategy",
     "completion_check",
     "test_added_check",
