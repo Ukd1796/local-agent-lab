@@ -63,8 +63,10 @@ class TurnContext:
     messages: list[dict[str, Any]] = field(default_factory=list)
     #: Shared per-turn data, such as ``files_to_modify`` published by the task_state scaffold.
     state: dict[str, Any] = field(default_factory=dict)
-    #: Workspace paths changed by a successful edit_file or write_file call this turn.
+    #: Workspace paths changed by a successful edit_file, write_file or insert_code call this turn.
     modified_paths: list[str] = field(default_factory=list)
+    #: Command that runs the project's tests, or None. It executes code the model wrote: set it only for a disposable copy.
+    test_command: str | None = None
     #: When True, the answer is not streamed and is published once the turn is finished.
     defer_answer: bool = False
     #: Set by ``end_turn`` to stop the turn before the model is asked to answer.

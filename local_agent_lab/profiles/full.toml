@@ -1,5 +1,5 @@
 name = "full"
-description = "Every scaffold. Reproduces the harness as it was before scaffolds were split out."
+description = "Every scaffold."
 scaffolds = [
     "task_state",
     "research_state",
@@ -8,7 +8,9 @@ scaffolds = [
     "overwrite_guard",
     "compile_guard",
     "edit_hints",
+    "insert_code",
     "reading_strategy",
     "completion_check",
     "test_added_check",
+    "tests_pass_check",
 ]

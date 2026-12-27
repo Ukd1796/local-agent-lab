@@ -279,7 +279,7 @@ class Runtime:
                 blocked = await scaffolds.before_tool(ctx, call) if scaffolds and ctx else None
                 call.result = blocked if blocked is not None else await self.tools.dispatch(name, arguments)
                 if ctx is not None:
-                    if name in {"edit_file", "write_file"} and isinstance(arguments, dict) and call.succeeded:
+                    if name in {"edit_file", "write_file", "insert_code"} and isinstance(arguments, dict) and call.succeeded:
                         ctx.modified_paths.append(str(arguments.get("path", "")))
                     if scaffolds:
                         scaffolds.after_tool(ctx, call)

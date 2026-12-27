@@ -26,7 +26,9 @@ def record_search(query, result):
 '''
 
 
-class FileToolGuardTests(unittest.IsolatedAsyncioTestCase):
+class FileToolCase(unittest.IsolatedAsyncioTestCase):
+    """A small workspace, and tool calls that go through the scaffolds."""
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
@@ -49,6 +51,8 @@ class FileToolGuardTests(unittest.IsolatedAsyncioTestCase):
         enabled.after_tool(ctx, call)
         return json.loads(call.result)
 
+
+class FileToolGuardTests(FileToolCase):
     # overwrite_guard ----------------------------------------------------------------
     async def test_write_file_refuses_to_overwrite_existing_file(self):
         # Run 174624Z: write_file replaced a 651-line test file.

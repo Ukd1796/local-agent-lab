@@ -56,6 +56,10 @@ class Agent:
             configure(set(self.scaffolds.names), self.prompts.tool_texts())
         # Caller-defined labels recorded in each trace's run_context (e.g. an experiment variant).
         self.harness_options: dict[str, Any] = {}
+        # Keep edit text and tool errors in traces (see RunTrace.record_edits).
+        self.record_edits = False
+        # Lets tests_pass_check run the workspace's tests (see TurnContext.test_command).
+        self.test_command: str | None = None
         self.last_context: tuple[list[dict[str, Any]], list[Any] | None, int, int | None] | None = None
         self.runtime = Runtime(settings, ollama, dispatcher, self._remember_runtime_context)
 
@@ -222,7 +226,7 @@ class Agent:
         prompt: str,
         on_event: Callable[[str, str], None] | None = None,
     ) -> TurnResult:
-        trace = RunTrace(model_name=getattr(self.model, "model_name", type(self.model).__name__))
+        trace = RunTrace(model_name=getattr(self.model, "model_name", type(self.model).__name__), record_edits=self.record_edits)
         trace.run_context = self.run_context()
         trace.user_prompt = prompt
         trace.start(prompt_chars=len(prompt))
@@ -239,6 +243,7 @@ class Agent:
             bound_result=self.runtime._tool_result_for_model,
             is_truncated=Runtime._is_truncated_tool_result,
             prompts=self.prompts,
+            test_command=self.test_command,
         )
         ctx.messages.append(self._system_message())
         await self.scaffolds.start_turn(ctx)

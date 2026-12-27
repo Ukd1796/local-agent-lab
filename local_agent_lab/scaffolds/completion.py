@@ -2,7 +2,7 @@
 
 ``completion_check`` owns the reminder loop and the trace events. It always checks that every
 ``files_to_modify`` path was changed. Other scaffolds add criteria by appending themselves to
-``ctx.state["completion_criteria"]`` in ``start_turn``; ``test_added_check`` is one.
+``ctx.state["completion_criteria"]`` in ``start_turn``: ``test_added_check`` and ``tests_pass_check``.
 """
 
 from __future__ import annotations
@@ -66,11 +66,14 @@ class CompletionCheckScaffold(Scaffold):
             if criterion.nudges_used >= criterion.max_nudges:
                 return None
             criterion.nudges_used += 1
+            if ctx.trace.record_edits:
+                failure["event"]["draft"] = draft
             ctx.trace.completion_check(
                 status="nudged", reason=criterion.reason, **failure["event"],
                 nudge=nudges_so_far + 1, draft_chars=len(draft),
             )
-            return failure["nudge"]
+            # How to add code only helps when code is missing, not when something has to be repaired.
+            return failure["nudge"] + (ctx.state.get("edit_reminder", "") if failure.get("adds_code", True) else "")
         return None
 
     def finish_turn(self, ctx: TurnContext, answer: str) -> str:
@@ -192,7 +195,7 @@ class TestAddedCheckScaffold(Scaffold):
             return None
         return {
             "event": {"missing_files": [], "tests": self._event_items(lacking)},
-            "nudge": self._nudge(lacking, ctx.prompts),
+            "nudge": self._nudge(lacking, ctx.prompts, explain_edit="edit_reminder" not in ctx.state),
         }
 
     def completion_summary(self, ctx: TurnContext) -> tuple[dict[str, Any], bool]:
@@ -200,7 +203,7 @@ class TestAddedCheckScaffold(Scaffold):
         return {"tests": tests}, any(not item["new_tests"] for item in tests)
 
     @staticmethod
-    def _nudge(lacking: list[dict[str, Any]], prompts: PromptLibrary) -> str:
+    def _nudge(lacking: list[dict[str, Any]], prompts: PromptLibrary, explain_edit: bool = True) -> str:
         parts = []
         for item in lacking:
             where = (
@@ -214,4 +217,5 @@ class TestAddedCheckScaffold(Scaffold):
                 "test_added_check.item",
                 path=item["path"], before=item["tests_before"], after=item["tests_after"], where=where,
             ))
-        return " ".join(parts) + prompts.text("test_added_check.suffix")
+        how = prompts.text("test_added_check.with_edit_file") if explain_edit else ""
+        return " ".join(parts) + prompts.text("test_added_check.add") + how + prompts.text("test_added_check.suffix")

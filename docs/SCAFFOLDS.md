@@ -29,17 +29,18 @@ Run `agent-lab scaffolds` for the current list with options.
 | `overwrite_guard` | `write_file` won't replace an existing file unless `overwrite=true` |
 | `compile_guard` | Rejects edits that would leave a Python file uncompilable |
 | `edit_hints` | A failed `edit_file` error shows the matching lines or the closest block |
+| `insert_code` | An `insert_code` tool that adds whole functions, tests or classes after a named definition, and advice to use it when an edit that adds code fails |
 | `reading_strategy` | Guidance for focused reads, and a follow-up after every truncated result |
 | `completion_check` | Sends the model back if it stops before changing the Task State `files_to_modify` (needs `task_state`) |
 | `test_added_check` | An edit to a test target must add a test the runner will collect (needs `completion_check`) |
+| `tests_pass_check` | After edits, runs the suite's tests and sends new failures back to the model, up to twice (needs `completion_check`). Experiments only: it never runs code in a normal session's workspace |
 
 Each scaffold owns its prompt text, messages, tool-description sentences and trace fields. Turning one off
 removes all of them.
 
 ## Profiles
 
-Built in: `minimal` (the default, no scaffolds) and `full` (every scaffold; reproduces the harness as it was
-before scaffolds were split out).
+Built in: `minimal` (the default, no scaffolds) and `full` (every scaffold).
 
 ### Making your own
 

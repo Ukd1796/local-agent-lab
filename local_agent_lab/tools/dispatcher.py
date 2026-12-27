@@ -245,7 +245,8 @@ class ToolDispatcher:
             description=[
                 "Replace one exact text block in an existing workspace file. The old_text must match exactly once; otherwise no change is made",
                 PromptRef("edit_hints.tool.edit_file"),
-                ". To add code, use nearby existing lines as old_text and repeat them in new_text with the addition. ",
+                ". To add lines, include a nearby existing line in old_text and repeat it in new_text. ",
+                PromptRef("insert_code.tool.edit_file"),
                 PromptRef("compile_guard.tool.edit_file"),
                 "Use this for focused changes after reading the file.",
             ],
@@ -256,6 +257,23 @@ class ToolDispatcher:
             }, "required": ["path", "old_text", "new_text"]},
             handler=self.filesystem.edit_file,
             workspace_only=True,
+        )
+        self.register_tool(
+            name="insert_code",
+            description=(
+                "Add new functions, methods, tests or classes to an existing Python file. Name an existing function, "
+                "method or class in after, and the new code goes right after it; name a class to add a method or test "
+                "at the end of that class. Indentation is adjusted for you, and no existing code is changed. "
+                "To change existing code, use edit_file."
+            ),
+            parameters={"type": "object", "properties": {
+                "path": {"type": "string", "description": "Existing Python file path relative to the workspace root"},
+                "after": {"type": "string", "description": "Name of an existing function, method or class, such as test_login or LoginTests"},
+                "code": {"type": "string", "description": "The complete new function, method or class, without imports"},
+            }, "required": ["path", "after", "code"]},
+            handler=self.filesystem.insert_code,
+            workspace_only=True,
+            scaffold="insert_code",
         )
         self.register_tool(
             name="find_function_or_method",
@@ -286,13 +304,15 @@ class ToolDispatcher:
         handler: Callable[[dict[str, Any]], Any],
         workspace_only: bool = False,
         optional_properties: dict[str, dict[str, Any]] | None = None,
+        scaffold: str | None = None,
     ) -> None:
         """Register another tool so the model can select it by name and description.
 
         ``description`` may be a list of parts. A ``PromptRef`` part is a scaffold's prompt text
         (``<scaffold>.tool.<key>`` in local_agent_lab/prompts/), shown only while that scaffold is
         enabled; ``optional_properties[<scaffold>]`` parameters likewise. This lets a guard own
-        the sentences and parameters that describe it.
+        the sentences and parameters that describe it. With ``scaffold``, the whole tool is only
+        available while that scaffold is enabled.
         """
         if not name or name in self._tools:
             raise ValueError(f"Tool name is empty or already registered: {name!r}")
@@ -302,6 +322,7 @@ class ToolDispatcher:
             "optional_properties": optional_properties or {},
             "handler": handler,
             "workspace_only": workspace_only,
+            "scaffold": scaffold,
         }
 
     def set_scaffold_tools(self, scaffolds: set[str], texts: dict[str, str]) -> None:
@@ -329,8 +350,11 @@ class ToolDispatcher:
     def tools(self) -> tuple[str, ...]:
         return tuple(
             name for name, tool in self._tools.items()
-            if self.workspace_access or not tool["workspace_only"]
+            if (self.workspace_access or not tool["workspace_only"]) and self._enabled(tool)
         )
+
+    def _enabled(self, tool: dict[str, Any]) -> bool:
+        return tool["scaffold"] is None or tool["scaffold"] in self.enabled_scaffolds
 
     def list_tools(self) -> list[ToolDefinition]:
         """Return provider-neutral definitions for tools available this session."""
@@ -359,7 +383,7 @@ class ToolDispatcher:
 
     async def dispatch(self, name: str, arguments: Any) -> str:
         tool = self._tools.get(name)
-        if tool is None:
+        if tool is None or not self._enabled(tool):
             return json.dumps({"error": f"Unknown tool: {name}"})
         if tool["workspace_only"] and not self.workspace_access:
             return json.dumps({"error": "Workspace access was not granted for this session."})

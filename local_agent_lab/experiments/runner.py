@@ -197,6 +197,7 @@ async def _run_once(
         settings = replace(setup.settings, workspace_root=workspace)
         dispatcher = ToolDispatcher(settings, workspace_access=True)
         agent = Agent(settings, dispatcher, setup.client, setup.profile.build_scaffolds())
+        agent.record_edits = True  # The workspace is a copy of a pinned commit, not the user's own files.
         agent.harness_options = {
             "runner": "local_agent_lab.experiments.runner", "variant": variant, "suite": suite.name, "repeat": repeat,
         }
@@ -307,6 +308,7 @@ async def _run_task(
     # Run the tests before snapshotting, so files they write are not attributed to the agent.
     baseline_test_results = [_run_command(command, workspace) for command in commands]
     before = _snapshot(workspace)
+    agent.test_command = commands[0] if commands else None
     events: list[dict[str, str]] = []
     answer = ""
     trace: dict[str, Any] = {}
