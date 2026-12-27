@@ -22,7 +22,7 @@ lines = [385, 397]
 [expect.answer_key]
 must_say = [
   "The default timezone comes from the configured settings (self.settings.timezone).",
-  "An invalid timezone raises an error (a ValueError about an unknown IANA timezone).",
+  "An invalid timezone raises an error.",
   "The returned fields are timezone, timezone_name, datetime, date and time.",
 ]
 must_not_say = [

@@ -17,7 +17,7 @@ order = {order}                       # position in the suite
 
 instruction = "Describe exactly what the agent should do."
 context = "Relevant source: path/to/file.py; tests: tests/test_file.py."
-constraints = []                # extra requirements the judge reads
+constraints = []                # extra requirements
 
 [expect]
 behavior = "What should be true when the task is done."

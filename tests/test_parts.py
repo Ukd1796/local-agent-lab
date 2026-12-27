@@ -2,7 +2,7 @@
 
 import unittest
 
-from local_agent_lab.experiments.parts import PARTS, edit_parts
+from local_agent_lab.experiments.parts import PARTS, edit_parts, parts_met
 from local_agent_lab.experiments.summary import markdown, summarize
 
 BEFORE = {"tests/test_a.py": "class T:\n    def test_one(self): pass\n    def test_two(self): pass\n", "a.py": "def test_no(): pass\n"}
@@ -27,6 +27,18 @@ class PartsTests(unittest.TestCase):
     def test_a_file_that_no_longer_parses_loses_its_tests(self):
         found = parts("class T(:\n")
         self.assertEqual((found["test_added"], len(found["lost_tests"])), (False, 2))
+
+    def test_with_unittest_only_tests_in_a_class_count(self):
+        after = BEFORE["tests/test_a.py"] + "def test_three(): pass\n"
+        self.assertTrue(parts(after)["test_added"])
+        self.assertFalse(parts(after, in_classes_only=True)["test_added"])
+
+    def test_every_part_that_applies_must_be_met(self):
+        added = BEFORE["tests/test_a.py"] + "    def test_three(self): pass\n"
+        self.assertTrue(parts_met(parts(added)))
+        self.assertFalse(parts_met(parts(BEFORE["tests/test_a.py"])))
+        self.assertTrue(parts_met(parts(BEFORE["tests/test_a.py"], expects_test=False)))
+        self.assertFalse(parts_met(parts(added, fixed=False)))
 
     def test_the_summary_shows_each_part(self):
         def result(repeat, fixed):

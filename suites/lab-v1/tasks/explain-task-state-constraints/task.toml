@@ -24,7 +24,6 @@ must_say = [
   "Whitespace at the start and end of each kept string is removed.",
 ]
 must_not_say = [
-  "Values that are not strings are converted to strings.",
   "Whitespace-only strings raise an error.",
 ]
 

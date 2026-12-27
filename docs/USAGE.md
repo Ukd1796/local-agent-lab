@@ -83,7 +83,7 @@ The top-level `local_agent_lab.evaluation` package evaluates saved traces withou
 .venv/bin/python -m examples.evaluate_trace traces/session_<id>.json --turn 1 --example code-understanding
 ```
 
-The final environment is supplied by the caller as a `FinalEnvironment` or JSON snapshot. It can provide modified files, final file contents, test results, and deterministic behavior results. The evaluator never runs configured test commands itself. V1 deterministically evaluates configured tests, file changes, behavior results, required source evidence, tool availability/argument shape, explicit forbidden tools, recovery signals, and trace metrics. Semantic trajectory progress can use the provider-neutral `LLMJudge` interface; without an injected judge it is reported as not evaluated. The former Claim Evaluator is not included. Metrics the trace does not record, such as tool latency and completion-token counts, remain `null`; tool failure details are limited to the success flag recorded in the trace.
+The final environment is supplied by the caller as a `FinalEnvironment` or JSON snapshot. It can provide modified files, final file contents, test results, and deterministic behavior results. The evaluator never runs configured test commands itself. V1 deterministically evaluates configured tests, file changes, behavior results, required source evidence, tool availability/argument shape, explicit forbidden tools, recovery signals, and trace metrics. For an explanation task with an answer key, the answer can be checked through the provider-neutral `LLMJudge` interface. The former Claim Evaluator is not included. Metrics the trace does not record, such as tool latency and completion-token counts, remain `null`; tool failure details are limited to the success flag recorded in the trace.
 
 Run deterministic evaluator tests with:
 
@@ -92,8 +92,10 @@ Run deterministic evaluator tests with:
 ```
 
 The SWE task experiment uses the same provider-neutral `LLMJudge` interface when a judge is selected.
-Add `OPENAI_API_KEY` to `.env` and pass `--judge openai` to assess each task trajectory; the default
-`--judge none` skips semantic assessment. `OPENAI_JUDGE_MODEL` selects the OpenAI model.
+Add `OPENAI_API_KEY` to `.env` and pass `--judge openai` to check the answers to read-only tasks against their
+answer keys. Edit tasks never use the judge: tests, hidden checks and the changed files score them. The default
+`--judge none` leaves answers unchecked. `OPENAI_JUDGE_MODEL` selects the OpenAI model (default `gpt-4o`;
+`gpt-4o-mini` passed answers that contradict the key).
 
 ```bash
 .venv/bin/agent-lab experiment --tasks smoke --judge openai
@@ -103,7 +105,7 @@ To run only one task, select its ID. For example:
 
 ```bash
 .venv/bin/agent-lab experiment \
-  --task-id research-state-malformed-results --models qwen3:8b --no-think --judge openai
+  --task-id explain-file-read-ranges --models qwen3:8b --no-think --judge openai
 ```
 
 Tasks come from a suite (default `lab-v1`; see [SUITES.md](SUITES.md)). Each task starts from a fresh copy
@@ -131,7 +133,7 @@ A **setup** is one model with one profile. Name several of each, and repeat ever
   error. It refuses if the agent code, suite, setups, judge, model files, Ollama version or GPU changed.
 - **Without `--judge`**, a read-only task passes when the lines that hold the answer were read; the answer itself
   is not checked. With a judge, it is compared with the task's answer key, and if the judge call fails the run is
-  inconclusive.
+  inconclusive. Each statement in `evaluation.json` keeps the judge's quote and whether it is in the answer.
 - **Limits:** every setup gets up to 20 rounds of tool calls per task, unless its profile sets another limit. An
   empty model reply is asked for again up to twice, with a different seed; the trace records each one.
 
@@ -164,7 +166,7 @@ ollama pull qwen3:8b && ollama pull qwen3:14b       # with `ollama serve` runnin
 Start long experiments inside `tmux`, so that they survive a lost connection. Keep the repository and Ollama's
 models (`OLLAMA_MODELS`) on a persistent volume, and copy `experiment_runs/` back before deleting the machine.
 
-The standalone trace evaluator also accepts `--judge openai`. Both commands report judge errors as
+The standalone trace evaluator also accepts `--judge openai`, for tasks with an answer key. Both commands report judge errors as
 not evaluated in the evaluator result rather than treating them as a successful judgment.
 
 ## Examples and checks

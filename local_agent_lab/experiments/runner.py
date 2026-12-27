@@ -40,7 +40,7 @@ from local_agent_lab import profiles, provenance  # noqa: E402
 from local_agent_lab.scaffolds import join_scaffolds_flag, parse_changes  # noqa: E402
 from local_agent_lab.core.agent import Agent  # noqa: E402
 from local_agent_lab.config import NUM_CTX_PRESETS, SAMPLING, Settings, add_sampling_arguments, parse_num_ctx  # noqa: E402
-from local_agent_lab.experiments.parts import edit_parts, is_test_file  # noqa: E402
+from local_agent_lab.experiments.parts import edit_parts, is_test_file, parts_met  # noqa: E402
 from local_agent_lab.experiments.summary import markdown, summarize  # noqa: E402
 from local_agent_lab.models import LocalOllama  # noqa: E402
 from local_agent_lab.suites import DEFAULT_SUITE, Suite, SuiteError, SuiteTask, load_suite  # noqa: E402
@@ -356,11 +356,18 @@ async def _run_task(
         for item in [event.get("data", {})]
         if item.get("tool") == "read_file" and item.get("success") is True
     ]
-    passed_tests = all(item.passed for item in test_results) and score.passed is not False
-    # Only the judge checks a read-only answer, so without its verdict such a run cannot pass.
-    unchecked_answer = (
-        judge is not None and not task.edits and evaluation["trajectory_evaluation"]["status"] == "not_evaluated"
+    parts = edit_parts(
+        before, after, fixed=score.passed,
+        tests_pass=all(item.passed for item in test_results) if test_results else None,
+        expects_test=any(is_test_file(path) for path in spec.evaluation_config.get("expected_files", [])),
+        in_classes_only=bool(commands) and all("unittest" in command for command in commands),
+    ) if task.edits else None
+    passed_tests = (
+        all(item.passed for item in test_results) and score.passed is not False and (parts is None or parts_met(parts))
     )
+    judged = any(check["name"] == "semantic_progress" for check in evaluation["trajectory_evaluation"]["checks"])
+    # Only the judge checks a read-only answer, so without its verdict such a run cannot pass.
+    unchecked_answer = judge is not None and not task.edits and not judged
     status = (
         "error" if error else
         "inconclusive" if unchecked_answer and evaluation["overall_status"] == "passed" else
@@ -374,7 +381,9 @@ async def _run_task(
         "status": status,
         "deterministic_status": evaluation["task_outcome"]["status"],
         "semantic_status": evaluation["trajectory_evaluation"]["status"],
-        "answer_semantics": evaluation["trajectory_evaluation"]["status"] if judge else "not_automatically_judged",
+        "answer_semantics": (
+            evaluation["trajectory_evaluation"]["status"] if judge and not task.edits else "not_automatically_judged"
+        ),
         **(labels or {}),
         "seed": seed,
         "attempt_seed": attempt_seed,
@@ -386,11 +395,7 @@ async def _run_task(
         "baseline_test_results": [item.__dict__ for item in baseline_test_results],
         "test_results": [item.__dict__ for item in test_results],
         "suite_checks": score.to_dict() if score.passed is not None else None,
-        "parts": edit_parts(
-            before, after, fixed=score.passed,
-            tests_pass=all(item.passed for item in test_results) if test_results else None,
-            expects_test=any(is_test_file(path) for path in spec.evaluation_config.get("expected_files", [])),
-        ) if task.edits else None,
+        "parts": parts,
         "evaluator": evaluation,
         "error": error,
     }
@@ -450,7 +455,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--judge", choices=("none", "openai"), default="none",
-        help="Optionally assess each task trajectory with GPT-4o mini (requires OPENAI_API_KEY).",
+        help="Check the answers to read-only tasks against their answer keys with an OpenAI model "
+             "(requires OPENAI_API_KEY). Edit tasks never use it.",
     )
     argv = join_scaffolds_flag(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)

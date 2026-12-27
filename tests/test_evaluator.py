@@ -113,76 +113,21 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(result.runtime_metrics.model_latency_ms, 500)
         self.assertEqual(result.runtime_metrics.total_execution_time_ms, 2000)
 
-    def test_optional_judge_is_provider_neutral_and_structured(self):
-        task = TaskSpec(task_id="review", task_type="debugging", instruction="Fix a bug.")
-        judge = FakeJudge(JudgeAssessment(0.8, "pass", "The read action targeted the relevant file."))
-        trace = {"user_prompt": "Fix a bug", "events": []}
-
-        result = evaluate(task, trace, FinalEnvironment(), judge=judge)
-
-        self.assertEqual(result.trajectory_evaluation.status, "pass")
-        self.assertIsNotNone(judge.request)
-        self.assertEqual(judge.request.task["task_id"], "review")
-
-    def _judged_environment(self, environment: FinalEnvironment) -> dict:
-        task = TaskSpec(task_id="fix", task_type="bug_fix", instruction="Fix a bug and add a test.")
+    def test_the_judge_checks_explanations_and_is_never_asked_about_edits(self):
+        key = {"answer_key": {"must_say": ["It adds."]}}
+        for config, asked in (
+            ({"expected_files": [], **key}, True), ({"expected_files": []}, False), ({"expected_files": ["a.py"], **key}, False),
+        ):
+            with self.subTest(config):
+                task = TaskSpec(task_id="t", task_type="any", instruction="Explain it.", evaluation_config=config)
+                judge = FakeJudge(JudgeAssessment(1.0, "pass", "ok"))
+                result = evaluate(task, {"events": [], "assistant_response": "It adds."}, FinalEnvironment(), judge=judge)
+                names = [check.name for check in result.trajectory_evaluation.checks]
+                self.assertEqual((judge.request is not None, "semantic_progress" in names), (asked, asked))
         judge = FakeJudge(JudgeAssessment(1.0, "pass", "ok"))
-        evaluate(task, {"events": []}, environment, judge=judge)
-        assert judge.request is not None
-        return judge.request.environment_summary
-
-    def test_judge_receives_diffs_of_modified_files_only(self):
-        long_test = "".join(f"line {number}\n" for number in range(700))
-        environment = FinalEnvironment(
-            modified_files=["tests/test_a.py"],
-            initial_files={"tests/test_a.py": long_test, "src/untouched.py": "x = 1\n"},
-            files={
-                "tests/test_a.py": long_test + "def test_regression():\n    assert True\n",
-                "src/untouched.py": "x = 1\n",
-            },
-        )
-
-        summary = self._judged_environment(environment)
-
-        self.assertNotIn("files", summary)
-        self.assertEqual([item["path"] for item in summary["changes"]], ["tests/test_a.py"])
-        change = summary["changes"][0]
-        self.assertEqual(change["representation"], "unified_diff")
-        self.assertEqual(change["status"], "modified")
-        self.assertIn("+def test_regression():", change["diff"])
-        self.assertEqual((change["lines_added"], change["lines_removed"]), (2, 0))
-        self.assertEqual((change["lines_before"], change["lines_after"]), (700, 702))
-
-    def test_judge_diff_exposes_destructive_overwrite(self):
-        original = "".join(f"def test_{number}():\n    pass\n" for number in range(300))
-        environment = FinalEnvironment(
-            modified_files=["tests/test_a.py"],
-            initial_files={"tests/test_a.py": original},
-            files={"tests/test_a.py": "def test_new():\n    pass\n"},
-        )
-
-        change = self._judged_environment(environment)["changes"][0]
-
-        self.assertGreaterEqual(change["lines_removed"], 598)
-        self.assertTrue(change["truncated"])
-        self.assertLessEqual(len(change["diff"]), 8_100)
-
-    def test_judge_falls_back_to_excerpt_without_baseline_and_tails_test_output(self):
-        environment = FinalEnvironment(
-            modified_files=["src/a.py"],
-            files={"src/a.py": "print('hi')\n"},
-            test_results=[TestExecution("unit", False, 1, "noise\n" * 1000 + "FAILED (errors=1)")],
-        )
-
-        summary = self._judged_environment(environment)
-
-        change = summary["changes"][0]
-        self.assertEqual(change["representation"], "final_content_excerpt")
-        self.assertEqual(change["status"], "unknown")
-        test = summary["test_results"][0]
-        self.assertTrue(test["output_tail"].endswith("FAILED (errors=1)"))
-        self.assertTrue(test["output_truncated"])
-        self.assertLessEqual(len(test["output_tail"]), 2_100)
+        task = TaskSpec(task_id="t", task_type="any", instruction="Explain it.", evaluation_config=key)
+        evaluate(task, {"events": [], "assistant_response": "It adds."}, FinalEnvironment(), judge=judge)
+        self.assertEqual((judge.request.question, judge.request.answer), ("Explain it.", "It adds."))
 
     def test_summarize_unittest_output_names_failures_and_loader_errors(self):
         output = (
@@ -331,34 +276,6 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual([item["path"] for item in enabled.details["files"]], ["src/a.py"])
         self.assertEqual(deletion(max_deletion_ratio=None).status, "not_evaluated")
         self.assertEqual(deletion(max_deletion_ratio=1.0).status, "pass")
-
-    def _judge_request(self, evaluation_config: dict) -> JudgeRequest:
-        task = TaskSpec(task_id="t", task_type="code_understanding", instruction="Explain X. Do not change files.",
-                        evaluation_config=evaluation_config)
-        judge = FakeJudge(JudgeAssessment(1.0, "pass", "ok"))
-        evaluate(task, {"events": []}, FinalEnvironment(), judge=judge)
-        assert judge.request is not None
-        return judge.request
-
-    def test_judge_is_told_read_only_tasks_expect_no_changes(self):
-        request = self._judge_request({"expected_files": []})
-
-        self.assertEqual(request.environment_summary["change_expectation"]["mode"], "no_changes_expected")
-        self.assertIn("empty `changes` list is the correct outcome", request.rubric)
-        self.assertNotIn("For code changes", request.rubric)
-
-    def test_judge_rubric_for_change_tasks_and_unconfigured_tasks(self):
-        changes = self._judge_request({"expected_files": ["src/a.py"]})
-        unspecified = self._judge_request({})
-
-        self.assertEqual(changes.environment_summary["change_expectation"],
-                         {"mode": "changes_expected", "expected_files": ["src/a.py"]})
-        self.assertIn("For code changes", changes.rubric)
-        self.assertNotIn("correct outcome", changes.rubric)
-        self.assertEqual(unspecified.environment_summary["change_expectation"]["mode"], "unspecified")
-        self.assertIn("infer it from the task instruction", unspecified.rubric)
-        for rubric in (changes.rubric, unspecified.rubric):
-            self.assertNotRegex(rubric, r"\.[A-Z]")  # sentences are separated by spaces
 
     def test_load_execution_trace_selects_session_turn(self):
         run = {"run_id": "run-1", "events": []}
