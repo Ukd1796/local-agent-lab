@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -72,6 +74,29 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         event = next(item.data for item in result.trace.events if item.kind.value == "model_response")
         self.assertEqual((event["prompt_eval_count"], event["eval_count"], event["done_reason"]), (11, 7, "tool_calls"))
         self.assertEqual(client.model_details["served_models"], ["gpt-4o-2024-08-06"])
+
+    async def test_a_turn_with_every_scaffold(self):
+        state = {
+            "decision": "start", "objective_update": "Change big.py", "current_subtask": "Read it", "constraints": [],
+            "files_to_inspect": ["big.py"], "files_to_modify": ["big.py"], "files_to_avoid": [], "confidence": 0.9,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "big.py").write_text("x = 1\n" * 6000, encoding="utf-8")
+            client = self.client(
+                reply(json.dumps(state)),
+                reply(calls=[("read_file", '{"path": "big.py"}'), ("read_file", '{"path": "big.py"}')]),
+                *[reply("Done.") for _ in range(4)],
+                workspace_root=Path(directory),
+            )
+            scaffolds = profiles.resolve("full").build_scaffolds()
+            agent = Agent(client.settings, ToolDispatcher(client.settings, workspace_access=True), client, scaffolds)
+            result = await agent.ask("Change big.py")
+        self.assertIn("Done.", result.answer)
+        self.assertEqual(self.requests[0]["response_format"]["type"], "json_schema")
+        after_tools = [item["role"] for item in self.requests[2]["messages"]]
+        first = after_tools.index("tool")
+        self.assertEqual(after_tools[first - 1:first + 3], ["assistant", "tool", "tool", "system"])
+        self.assertEqual(self.requests[3]["messages"][-1]["role"], "system")  # completion_check's reminder
 
     def test_messages_between_tool_results_move_after_them(self):
         call = {"function": {"name": "read_file", "arguments": {}}}
