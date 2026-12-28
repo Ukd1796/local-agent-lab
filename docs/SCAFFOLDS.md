@@ -31,10 +31,12 @@ Run `agent-lab scaffolds` for the current list with options.
 | `edit_hints` | A failed `edit_file` error shows the matching lines or the closest block |
 | `insert_code` | An `insert_code` tool that adds whole functions, tests or classes after a named definition, and advice to use it when an edit that adds code fails |
 | `repeated_edit_warning` | When the same edit fails twice, tells the model to stop resending it and why it fails |
-| `read_by_name` | `read_file` also takes the name of a function, class or test, and finds its file if no path is given. A long Python file comes back as imports and an outline. Replaces `find_function_or_method`; use it instead of `reading_strategy` |
+| `read_by_name` | `read_file` also takes the name of a function, class or test, and finds its file if no path is given. A long Python file comes back as imports and an outline, with one or two example tests if it is a test file. Replaces `find_function_or_method`; use it instead of `reading_strategy` |
 | `read_before_edit` | The first edit to a file the model hasn't read is not applied: it gets the file, or its imports and outline, and can send the edit again |
+| `check_imports` | Refuses an edit that adds an import of a package that isn't installed, or of a module or name the workspace doesn't have, and says where the name is defined |
 | `insert_imports` | `insert_code` accepts imports and puts the missing ones at the top of the file; packages that aren't installed are refused (needs `insert_code`) |
 | `clear_edit_errors` | Failed `edit_file` and `insert_code` errors name the cause and one next step (needs `edit_hints` and `insert_code`) |
+| `unreadable_reply` | When a reply is still empty after its retries, tells the model its reply could not be read and asks for one smaller tool call |
 | `reading_strategy` | Guidance for focused reads, and a follow-up after every truncated result |
 | `completion_check` | Sends the model back if it stops before changing the Task State `files_to_modify` (needs `task_state`) |
 | `test_added_check` | An edit to a test target must add a test the runner will collect (needs `completion_check`) |
@@ -49,9 +51,10 @@ Built in:
 
 - `minimal`: the default, no scaffolds.
 - `full`: every general scaffold.
-- `edit`: `full`, changed for editing code. It adds `read_by_name`, `read_before_edit`, `insert_imports` and
-  `clear_edit_errors`, and drops `reading_strategy`. It also turns on two options: `completion_check.report_together`
-  (one reminder with every problem, so one check can't hide another) and `tests_pass_check.after_each_edit` (the result
+- `edit`: `full`, changed for editing code. It adds `read_by_name`, `read_before_edit`, `check_imports`,
+  `insert_imports`, `clear_edit_errors` and `unreadable_reply`, and drops `reading_strategy`. It also turns on three options: `completion_check.report_together`
+  (one reminder with every problem, so one check can't hide another),
+  `repeated_edit_warning.show_lines` (a repeated failure shows the file's current lines) and `tests_pass_check.after_each_edit` (the result
   of each edit says which tests now fail). Replies are limited to 4,096 tokens (`max_reply_tokens`).
 
 ### Making your own

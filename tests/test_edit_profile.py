@@ -147,6 +147,26 @@ class ReadByNameTests(EditProfileCase):
         self.assertNotIn("name", offered["read_file"].parameters["properties"])
 
 
+    async def test_a_long_test_file_comes_with_set_up_and_short_tests(self):
+        many = "".join(f"    def test_long{n}(self):\n        self.assertTrue({'x' * 900!r})\n\n" for n in range(20))
+        self.write("tests/test_code.py", TESTS.replace("    def test_double", (
+            "    def setUp(self):\n        self.two = 2\n\n" + many + "    def test_double")))
+        result = await self.call("read_file", path="tests/test_code.py")
+        self.assertIn("class DoubleTests(unittest.TestCase):\n\n    def setUp(self):\n        self.two = 2", result["example_tests"])
+        self.assertIn("def test_double(self):\n        self.assertEqual(double(2), 4)", result["example_tests"])
+        self.assertLessEqual(len(result["example_tests"]), 1800)
+
+
+class UnreadableReplyTests(EditProfileCase):
+    async def test_an_empty_reply_is_explained_at_most_twice_in_a_row(self):
+        check = lambda: self.scaffolds.check_final(self.ctx, " ", 0)  # noqa: E731
+        self.assertIn("could not be read", check())
+        self.assertIn("could not be read", check())
+        self.assertIn("Task State lists files", check())
+        await self.call("read_file", path="code_file.py")
+        self.assertIn("could not be read", check())
+
+
 class ReadBeforeEditTests(EditProfileCase):
     EDIT = {"path": "code_file.py", "old_text": "return value * 2", "new_text": "return 2 * value"}
 
@@ -208,6 +228,47 @@ class InsertImportsTests(EditProfileCase):
         self.assertIn("'import json'", (await self.insert("import json\n\ndef test_x(self):\n    pass\n"))["error"])
 
 
+class CheckImportsTests(EditProfileCase):
+    TEST = "def test_x(self):\n    pass\n"
+
+    async def insert(self, code):
+        await self.read_both()
+        return await self.call("insert_code", path="tests/test_code.py", after="DoubleTests", code=code)
+
+    async def test_a_name_that_does_not_exist_is_refused_and_located(self):
+        self.write("package/__init__.py", "from .parts import Part\n")
+        self.write("package/parts.py", "class Part:\n    pass\n\n\nclass Hidden:\n    pass\n")
+        error = (await self.insert("from package import Hidden\n\n" + self.TEST))["error"]
+        self.assertIn("package has no Hidden", error)
+        self.assertIn("Hidden is defined in package/parts.py.", error)
+        self.assertIn("no module package.other", (await self.insert("import package.other\n\n" + self.TEST))["error"])
+        self.assertIn("no module package.other", (await self.insert("def test_x(self):\n    from package.other import a\n"))["error"])
+        self.assertEqual(self.text("tests/test_code.py"), TESTS)
+        self.assertNotIn("error", await self.insert("from package import Part, parts\nfrom code_file import json\n\n" + self.TEST))
+
+    async def test_edit_file_and_write_file_are_checked_too(self):
+        await self.read_both()
+        change = {"path": "tests/test_code.py", "old_text": "import unittest\n"}
+        for line, reason in {"import pytest": "pytest is not installed", "from code_file import triple": "code_file has no triple"}.items():
+            error = (await self.call("edit_file", **change, new_text=f"import unittest\n{line}\n"))["error"]
+            self.assertIn(reason, error)
+        self.assertIn("error", await self.call("write_file", path="new.py", content="from code_file import triple\n"))
+        self.assertNotIn("error", await self.call("edit_file", **change, new_text="import unittest\nimport json\n"))
+
+    async def test_what_cannot_be_told_is_allowed(self):
+        self.write("dynamic.py", "from json import *\n")
+        self.write("broken.py", "def (:\n")
+        code = "from dynamic import dumps\nfrom broken import x\n\n" + self.TEST
+        self.assertNotIn("error", await self.insert(code))
+        optional = "def test_y(self):\n    try:\n        import missing_package\n    except ImportError:\n        pass\n"
+        self.assertNotIn("error", await self.insert(optional))
+
+    async def test_an_old_broken_import_does_not_block_other_edits(self):
+        self.write("tests/test_code.py", "from code_file import gone\n" + TESTS)
+        await self.read_both()
+        self.assertNotIn("error", await self.call("edit_file", path="tests/test_code.py", old_text="double(2), 4", new_text="double(3), 6"))
+
+
 class ClearErrorTests(EditProfileCase):
     async def edit(self, old, new="x", path="code_file.py"):
         await self.read_both()
@@ -228,6 +289,45 @@ class ClearErrorTests(EditProfileCase):
     async def test_no_change_and_nothing_similar(self):
         self.assertIn("are the same", await self.edit("return value * 2", "return value * 2"))
         self.assertIn("Nothing in code_file.py looks like", await self.edit("@@@ ??? !!!"))
+
+    async def test_every_place_is_shown_as_a_block_that_works(self):
+        self.write("twice.py", "def a():\n    x = 1\n    return x\n\n\ndef b():\n    x = 1\n    return x\n")
+        await self.call("read_file", path="twice.py")
+        error = (await self.call("edit_file", path="twice.py", old_text="    x = 1\n", new_text="    x = 2\n"))["error"]
+        self.assertIn("is in twice.py 2 times", error)
+        self.assertIn("Lines 6-7:\ndef b():\n    x = 1", error)
+        self.assertNotIn("error", await self.call(
+            "edit_file", path="twice.py", old_text="def b():\n    x = 1", new_text="def b():\n    x = 2"))
+
+    async def test_spacing_only(self):
+        error = await self.edit("class Store:\n\n  def add(self, value):\n    return json.dumps(value)")
+        self.assertIn("same text as lines 13-15, but different spacing", error)
+        self.assertIn("    def add(self, value):\n        return json.dumps(value)", error)
+
+    async def test_the_block_starts_at_the_right_line(self):
+        error = await self.edit("class Store:\n    # Added\n    def add(self, value):\n        return json.dumps(value)\n    def get(self):")
+        self.assertIn("lines 13-17", error)
+        self.assertIn("old_text has '    # Added', which is not there", error)
+        self.assertNotIn("line 13 is", error)
+
+    async def test_no_change_names_the_failing_test(self):
+        await self.read_both()
+        await self.call("edit_file", path="code_file.py", old_text="value * 2", new_text="value * 3")
+        same = {"path": "code_file.py", "old_text": "value * 3", "new_text": "value * 3"}
+        error = (await self.call("edit_file", **same))["error"]
+        self.assertIn("FAIL: test_double - AssertionError: 6 != 4", error)
+        await self.call("edit_file", path="code_file.py", old_text="value * 3", new_text="value * 2")
+        same = {"path": "code_file.py", "old_text": "value * 2", "new_text": "value * 2"}
+        self.assertNotIn("still fail", (await self.call("edit_file", **same))["error"])
+
+    async def test_a_syntax_error_shows_the_result_and_a_repeat_shows_the_file(self):
+        await self.read_both()
+        bad = {"path": "code_file.py", "old_text": "    return value * 2", "new_text": "    continue"}
+        first = (await self.call("edit_file", **bad))["error"]
+        self.assertIn("10:     continue", first)
+        self.assertNotIn("has these lines there now", first)
+        again = (await self.call("edit_file", **bad))["error"]
+        self.assertIn("10:     return value * 2", again.split("has these lines there now")[1])
 
     async def test_a_wrong_after_name(self):
         await self.read_both()
@@ -280,12 +380,12 @@ class TestsAndRemindersTests(EditProfileCase):
         self.assertEqual((event["missing_files"], len(event["failing_tests"])), (["code_file.py"], 1))
 
     async def test_a_new_problem_is_still_reported_after_the_others_used_their_reminders(self):
-        self.assertIsNotNone(self.scaffolds.check_final(self.ctx, "", 0))
-        self.assertIsNotNone(self.scaffolds.check_final(self.ctx, "", 1))
-        self.assertIsNone(self.scaffolds.check_final(self.ctx, "", 2))
+        self.assertIsNotNone(self.scaffolds.check_final(self.ctx, "Done.", 0))
+        self.assertIsNotNone(self.scaffolds.check_final(self.ctx, "Done.", 1))
+        self.assertIsNone(self.scaffolds.check_final(self.ctx, "Done.", 2))
         await self.read_both()
         await self.call("edit_file", path="code_file.py", old_text="value * 2", new_text="value * 3")
-        self.assertIn("6 != 4", self.scaffolds.check_final(self.ctx, "", 2))
+        self.assertIn("6 != 4", self.scaffolds.check_final(self.ctx, "Done.", 2))
 
 
 class ReplyLimitTests(unittest.TestCase):

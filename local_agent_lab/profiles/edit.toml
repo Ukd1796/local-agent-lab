@@ -5,8 +5,10 @@ scaffolds = [
     "-reading_strategy",  # Its advice is about find_function_or_method, which read_by_name replaces.
     "+read_by_name",
     "+read_before_edit",
+    "+check_imports",
     "+insert_imports",
     "+clear_edit_errors",
+    "+unreadable_reply",
 ]
 
 [settings]
@@ -14,6 +16,9 @@ max_reply_tokens = 4096  # The longest normal reply in 1,175 saved ones was 3,01
 
 [scaffold_options.completion_check]
 report_together = true
+
+[scaffold_options.repeated_edit_warning]
+show_lines = true
 
 [scaffold_options.tests_pass_check]
 after_each_edit = true

@@ -1,0 +1,9 @@
+# check_imports: why an edit that adds an import was refused ($hint is one of the last two texts, or empty).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+package = "nothing was changed, because the package $module is not installed, so it cannot be imported.$hint"
+module = "nothing was changed, because there is no module $module in the workspace.$hint Use only modules that exist; if you meant to create it, create it first."
+name = "nothing was changed, because $module has no $name to import.$hint Use only names that exist; if $name is part of your change, add it there first."
+unittest = " Write tests the way the existing tests in this project are written."
+defined_in = " $name is defined in $files."

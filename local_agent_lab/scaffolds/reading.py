@@ -8,10 +8,13 @@ from typing import Any
 
 from ..tools import python_outline as python
 from .base import Scaffold, ToolCall, TurnContext
+from .completion import collectable_tests, is_test_file
 
 EDIT_TOOLS = {"edit_file", "write_file", "insert_code"}
 SHORT_CHARS = 6_000  # Up to this size, code is shown whole rather than as an outline.
 MAX_MATCHES = 10
+MAX_EXAMPLE_CHARS = 1_800
+SETUP = {"setUp", "asyncSetUp", "setUpClass"}
 
 
 def _error(tool: str, message: str) -> str:
@@ -27,6 +30,38 @@ def _file_text(ctx: TurnContext, path: str) -> str | None:
         return filesystem.existing_text(path)
     except (ValueError, OSError):
         return None
+
+
+def example_tests(path: str, source: str, names: tuple[str, ...] = ()) -> str:
+    """Set-up code and one or two short, complete tests from a test file, to show how its tests are written.
+
+    Tests that mention one of ``names`` come first. Empty for files without tests.
+    """
+    tree = python.parse(source) if is_test_file(path) else None
+    if tree is None:
+        return ""
+    lines, items = source.splitlines(), {item.name: item for item in python.definitions(source, tree)}
+    code = {name: "\n".join(lines[item.start - 1:item.end]) for name, item in items.items()}
+    tests = [name for name in collectable_tests(source)[0] if name in items]
+    # A test of three lines or fewer shows little of how the others are set up.
+    tests.sort(key=lambda name: (
+        -sum(wanted in code[name] for wanted in names), code[name].count("\n") < 3, len(code[name]), name,
+    ))
+    shown: list[str] = []
+    for name in tests:
+        parts = [name]
+        if not shown and "." in name:
+            owner = name.rsplit(".", 1)[0]
+            parts = [owner, *(item for item in items if item.rsplit(".", 1)[0] == owner and item.rsplit(".", 1)[-1] in SETUP), name]
+        text = "\n\n".join(
+            lines[items[part].start - 1] if not items[part].is_function else code[part] for part in parts
+        )
+        if len("\n\n".join([*shown, text])) > MAX_EXAMPLE_CHARS:
+            continue
+        shown.append(text)
+        if len(shown) == 2:
+            break
+    return "\n\n".join(shown)
 
 
 class ReadByNameScaffold(Scaffold):
@@ -56,9 +91,10 @@ class ReadByNameScaffold(Scaffold):
         tree = python.parse(source)
         if tree is None or not python.definitions(source, tree):
             return None
+        examples = example_tests(path, source)
         return self._result(
             path=Path(path).as_posix(), total_lines=len(source.splitlines()), imports=python.imports(source, tree),
-            outline=python.outline(source, tree), note=ctx.prompts.text("read_by_name.long_file"),
+            outline=python.outline(source, tree), **({"example_tests": examples} if examples else {}), note=ctx.prompts.text("read_by_name.long_file"),
         )
 
     def _by_name(self, ctx: TurnContext, path: str, name: str) -> str | None:
@@ -155,7 +191,11 @@ class ReadBeforeEditScaffold(Scaffold):
         tree = python.parse(source) if path.endswith(".py") else None
         if tree is None:
             return f"The start of the file:\n{source[:SHORT_CHARS // 2]}"
-        return f"Its imports:\n{python.imports(source, tree)}\n\nWhat it contains, by line:\n{python.outline(source, tree)}"
+        examples = example_tests(path, source)
+        return (
+            f"Its imports:\n{python.imports(source, tree)}\n\nWhat it contains, by line:\n{python.outline(source, tree)}"
+            + (f"\n\nExamples of its tests:\n{examples}" if examples else "")
+        )
 
     def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
         if call.name not in EDIT_TOOLS | {"read_file"} or not call.succeeded:

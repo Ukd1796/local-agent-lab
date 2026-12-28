@@ -3,10 +3,21 @@
 
 [text]
 no_change = "old_text and new_text are the same, so nothing was changed. Put the changed code in new_text."
+no_change_failing = "old_text and new_text are the same, so nothing was changed, and the tests still fail: $failing. Work out what causes this. The lines you sent may not be the problem. Then send an edit whose new_text is different from old_text."
 new_code = "old_text must be text that is already in $path, but $names is not in it: that is your new code. To add it, call insert_code with after set to $after and only the new code."
 nothing_similar = "Nothing in $path looks like old_text. Read the part you want to change with read_file, then copy old_text from the result."
 differs = '''
 old_text is almost the same as lines $start-$end, but not exactly: $differences. This is the text in the file; copy old_text from it:
 $block'''
+spacing = '''
+old_text has the same text as lines $start-$end, but different spacing: the indentation or the blank lines differ. Copy old_text exactly from the file:
+$block'''
+several = '''
+old_text is in $path $count times, so it is not clear which one to change. Send the edit again with one of these whole blocks as old_text, and repeat its unchanged lines in new_text:
+
+$blocks'''
+broken_result = '''
+ After this edit, the lines around the problem would be (the numbers are not part of the file):
+$lines'''
 no_name = "$path has no function, method or class named $after, so nothing was added. after must name something that is already in the file. Send the call again with after set to $places."
 no_name_own = "$after is the name of your new code, so nothing was added. after must name something that is already in $path; the new code goes after it. Send the call again with after set to $places."

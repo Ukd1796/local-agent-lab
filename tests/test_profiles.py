@@ -99,7 +99,7 @@ class ProfileTests(unittest.TestCase):
     def test_builtins(self):
         loaded = self.load()
         self.assertEqual(profiles.resolve("minimal", loaded).scaffolds, ())
-        edit_only = {"read_by_name", "read_before_edit", "insert_imports", "clear_edit_errors"}
+        edit_only = {"read_by_name", "read_before_edit", "check_imports", "insert_imports", "unreadable_reply", "clear_edit_errors"}
         full = profiles.resolve("full", loaded)
         self.assertEqual(full.scaffolds, tuple(name for name in REGISTRY if name not in edit_only))
         edit = profiles.resolve("edit", loaded)

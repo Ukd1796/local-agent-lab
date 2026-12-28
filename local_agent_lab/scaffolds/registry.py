@@ -8,6 +8,7 @@ from typing import Any
 from ..prompts import PromptError, PromptLibrary
 from ..provenance import fingerprint
 from .base import Scaffold, ToolCall, TurnContext
+from .check_imports import CheckImportsScaffold
 from .completion import CompletionCheckScaffold, TestAddedCheckScaffold
 from .edit_guards import CompileGuardScaffold, EditHintsScaffold, OverwriteGuardScaffold, RepeatedEditWarningScaffold
 from .edit_messages import ClearEditErrorsScaffold, InsertImportsScaffold
@@ -17,11 +18,13 @@ from .reading_strategy import ReadingStrategyScaffold
 from .research_state import ResearchStateScaffold
 from .task_state import TaskStateScaffold
 from .tests_pass import TestsPassCheckScaffold
+from .unreadable_reply import UnreadableReplyScaffold
 from .workspace import WorkspaceEvidenceScaffold, WorkspaceInventoryScaffold
 
 # Hooks run in this order whatever order a profile lists scaffolds in. It matters in places:
 # start_turn messages appear in this order, edit_hints and insert_code extend an error before
-# reading_strategy checks it for truncation, read_before_edit comes before the other edit guards, and completion criteria follow task_state.
+# reading_strategy checks it for truncation, read_before_edit comes before the other edit guards,
+# check_imports comes before insert_imports (which makes the edit), unreadable_reply before the completion checks, and completion criteria follow task_state.
 REGISTRY: dict[str, type[Scaffold]] = {
     scaffold.name: scaffold
     for scaffold in (
@@ -35,10 +38,12 @@ REGISTRY: dict[str, type[Scaffold]] = {
         CompileGuardScaffold,
         EditHintsScaffold,
         InsertCodeScaffold,
+        CheckImportsScaffold,
         InsertImportsScaffold,
         ClearEditErrorsScaffold,
         RepeatedEditWarningScaffold,
         ReadingStrategyScaffold,
+        UnreadableReplyScaffold,
         CompletionCheckScaffold,
         TestAddedCheckScaffold,
         TestsPassCheckScaffold,

@@ -137,6 +137,7 @@ class TestsPassCheckScaffold(Scaffold):
             return
         run = self._run(ctx)
         broken, new = self._new_failures(run)
+        self._publish(ctx, run, broken, new)
         if broken:
             text = ctx.prompts.text(
                 "tests_pass_check.edit_failing" if new else "tests_pass_check.edit_not_finished",
@@ -146,11 +147,20 @@ class TestsPassCheckScaffold(Scaffold):
             text = ctx.prompts.text("tests_pass_check.edit_passing")
         call.result = json.dumps({**payload, "tests": text}, ensure_ascii=False)
 
+    @staticmethod
+    def _publish(ctx: TurnContext, run: TestRun, broken: bool, new: list[str]) -> None:
+        """Share the first new failure in one line, for scaffolds that explain a failed edit."""
+        ctx.state.pop("failing_test", None)
+        if broken and new:
+            first = failure_details(run.output, new[:1]).strip().splitlines()
+            ctx.state["failing_test"] = " - ".join(dict.fromkeys([first[0].split(" (", 1)[0], first[-1].strip()]))[:400]
+
     def completion_failure(self, ctx: TurnContext) -> dict[str, Any] | None:
         if not ctx.modified_paths:
             return None
         run = self._run(ctx)
         broken, new = self._new_failures(run)
+        self._publish(ctx, run, broken, new)
         if not broken:
             return None
         details = failure_details(run.output, new)

@@ -14,7 +14,7 @@ The tests were run after your changes and did not finish properly:
 $details
 
 Fix the cause with edit_file, then give your final answer.'''
-edit_passing = "The tests were run after this edit: nothing that worked before fails."
+edit_passing = "The tests were run after this edit: nothing that worked before fails. This does not show that the requested behavior works: compare your change with every part of the request."
 edit_failing = '''
 The edit was applied and the tests were run. $count now fail:
 

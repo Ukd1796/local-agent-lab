@@ -1,0 +1,5 @@
+# unreadable_reply: sent when the model's reply was empty, usually because its tool call could not be parsed.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+notice = "Your last reply could not be read: it was empty, or its tool call was not written correctly. Nothing was done. Send one tool call with a small change, or give your final answer if the work is finished."

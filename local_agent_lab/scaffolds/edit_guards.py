@@ -223,14 +223,16 @@ class RepeatedEditWarningScaffold(Scaffold):
     name = "repeated_edit_warning"
     summary = "When the same edit fails again without the file having changed, tells the model to stop resending it."
 
-    def __init__(self, after: int = 2) -> None:
+    def __init__(self, after: int = 2, show_lines: bool = False) -> None:
         if after < 2:
             raise ValueError("repeated_edit_warning: after must be 2 or more")
         self.after = after
+        self.show_lines = show_lines
         self._failures: Counter[tuple[str, str]] = Counter()
 
     def options(self) -> dict[str, Any]:
-        return {"after": self.after}
+        # Listed only when on, so setups without it keep the fingerprint of their earlier runs.
+        return {"after": self.after, **({"show_lines": True} if self.show_lines else {})}
 
     def uses_system_prompt(self) -> bool:
         return False
@@ -262,7 +264,29 @@ class RepeatedEditWarningScaffold(Scaffold):
         if no_match:
             ctx.queue_message(ctx.prompts.text("repeated_edit_warning.no_match", path=path, count=count))
             return
+        if self.show_lines and (lines := self._current_lines(ctx, call.name, arguments, error)):
+            shown = ctx.prompts.text("repeated_edit_warning.current", path=path, lines=lines)
+            call.result = json.dumps({**payload, "error": error + shown}, ensure_ascii=False)
         reason = error.split("; no changes made", 1)[0].removeprefix(f"{call.name} failed: ").removeprefix("ValueError: ")
         ctx.queue_message(ctx.prompts.text(
             "repeated_edit_warning.same_call", tool=call.name, path=path, count=count, reason=reason[:300].rstrip(". "),
         ))
+
+    @staticmethod
+    def _current_lines(ctx: TurnContext, tool: str, arguments: dict[str, Any], error: str) -> str:
+        """The numbered lines the call is about, as they are in the file now."""
+        source = ctx.read_workspace_file(str(arguments.get("path", "")))
+        old = arguments.get("old_text")
+        if source is None:
+            return ""
+        if tool == "edit_file" and isinstance(old, str) and old and old in source:
+            first = source.count("\n", 0, source.index(old))
+            last = first + old.rstrip("\n").count("\n")
+        elif found := re.search(r"already exists at line (\d+)", error):
+            first = last = int(found[1]) - 1
+            last += 8
+        else:
+            return ""
+        lines = source.splitlines()
+        start, end = max(0, first - 3), min(len(lines), last + 4, first + 40)
+        return "\n".join(f"{number + 1}: {lines[number]}" for number in range(start, end))[:2_000]
