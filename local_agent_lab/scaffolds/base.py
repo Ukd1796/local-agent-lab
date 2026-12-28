@@ -146,6 +146,17 @@ class Scaffold:
     async def start_turn(self, ctx: TurnContext) -> None:
         """Before the model is called: add messages, publish shared state or end the turn early."""
 
+    def first_stage_calls(self, ctx: TurnContext) -> int | None:
+        """To split the turn between two agents, return how many tool calls the first one may use."""
+        return None
+
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        """In a split turn, an agent is about to start ("code" or "test"): forget what the previous one did."""
+
+    def hand_over(self, ctx: TurnContext, calls_used: int) -> list[dict[str, Any]] | None:
+        """In a split turn, the first agent stopped: the second one's messages, or None to end the turn."""
+        return None
+
     async def before_tool(self, ctx: TurnContext, call: ToolCall) -> str | None:
         """Return a result to use instead of running the tool (for example, to block a call)."""
         return None

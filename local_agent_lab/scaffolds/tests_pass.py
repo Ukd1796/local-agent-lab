@@ -113,6 +113,9 @@ class TestsPassCheckScaffold(Scaffold):
             self._before = await asyncio.to_thread(run_tests, ctx.test_command, ctx.workspace_root, self.timeout_seconds)
             ctx.state.setdefault("completion_criteria", []).append(self)
 
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        self.nudges_used = 0
+
     def _run(self, ctx: TurnContext) -> TestRun:
         """The tests' result for the files as they are now; edits are counted to avoid running them twice."""
         edits = len(ctx.modified_paths)
@@ -120,7 +123,7 @@ class TestsPassCheckScaffold(Scaffold):
             self._latest = (edits, run_tests(ctx.test_command or "", ctx.workspace_root, self.timeout_seconds))
         return self._latest[1]
 
-    def _new_failures(self, run: TestRun) -> tuple[bool, list[str]]:
+    def new_failures(self, run: TestRun) -> tuple[bool, list[str]]:
         """Whether the edits broke something, and which tests."""
         if run.passed or self._before is None:
             return False, []
@@ -136,7 +139,7 @@ class TestsPassCheckScaffold(Scaffold):
         if not call.succeeded or not isinstance(payload, dict):
             return
         run = self._run(ctx)
-        broken, new = self._new_failures(run)
+        broken, new = self.new_failures(run)
         self._publish(ctx, run, broken, new)
         if broken:
             text = ctx.prompts.text(
@@ -159,7 +162,7 @@ class TestsPassCheckScaffold(Scaffold):
         if not ctx.modified_paths:
             return None
         run = self._run(ctx)
-        broken, new = self._new_failures(run)
+        broken, new = self.new_failures(run)
         self._publish(ctx, run, broken, new)
         if not broken:
             return None
@@ -177,5 +180,5 @@ class TestsPassCheckScaffold(Scaffold):
         if not ctx.modified_paths:
             return {}, False
         run = self._run(ctx)
-        broken, new = self._new_failures(run)
+        broken, new = self.new_failures(run)
         return {"tests_pass": run.passed, "failing_tests": new}, broken

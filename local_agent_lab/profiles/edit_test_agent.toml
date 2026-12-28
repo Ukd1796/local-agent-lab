@@ -1,0 +1,4 @@
+name = "edit_test_agent"
+description = "edit, with the work split: one agent changes the code, then a test agent with its own prompt writes the tests."
+extends = "edit"
+scaffolds = ["+test_agent"]

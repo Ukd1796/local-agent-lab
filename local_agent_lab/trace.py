@@ -19,6 +19,7 @@ class TraceEventKind(StrEnum):
     TOOL_RESULT = "tool_result"
     TOOL_EVIDENCE = "tool_evidence"
     COMPLETION_CHECK = "completion_check"
+    HANDOVER = "handover"
     RUN_FINISHED = "run_finished"
 
 
@@ -134,11 +135,15 @@ class RunTrace:
     events: list[TraceEvent] = field(default_factory=list)
     # Keep edit text and tool errors. Experiments set this; in a user's own workspace they stay out.
     record_edits: bool = False
+    # In a turn split between two agents, the one at work ("code" or "test"); recorded in its events.
+    agent: str | None = None
 
     _EDIT_ARGUMENTS: ClassVar[set[str]] = {"content", "old_text", "new_text", "code"}
     _SENSITIVE_ARGUMENTS: ClassVar[set[str]] = {*_EDIT_ARGUMENTS, "api_key", "token", "authorization"}
 
     def emit(self, kind: TraceEventKind, **data: Any) -> TraceEvent:
+        if self.agent and kind != TraceEventKind.TOOL_EVIDENCE:  # Evidence has a fixed set of fields.
+            data["agent"] = self.agent
         event = TraceEvent(
             sequence=len(self.events) + 1,
             kind=kind,
@@ -189,6 +194,10 @@ class RunTrace:
     def completion_check(self, *, status: str, missing_files: list[str], **data: Any) -> TraceEvent:
         """Record whether Task State change targets were applied (nudged / complete / unresolved)."""
         return self.emit(TraceEventKind.COMPLETION_CHECK, status=status, missing_files=missing_files, **data)
+
+    def handover(self, *, status: str, **data: Any) -> TraceEvent:
+        """Record whether the code agent handed over to the test agent (started / skipped / not_needed)."""
+        return self.emit(TraceEventKind.HANDOVER, status=status, **data)
 
     def model_response(self, *, stage: str, **data: Any) -> TraceEvent:
         return self.emit(TraceEventKind.MODEL_RESPONSE, stage=stage, **data)
@@ -288,6 +297,7 @@ class RunTrace:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-friendly snapshot for evaluation artifacts."""
         result = asdict(self)
+        del result["agent"]
         result["events"] = [
             {**asdict(event), "kind": event.kind.value}
             for event in self.events

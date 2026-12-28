@@ -17,18 +17,20 @@ from .reading import ReadBeforeEditScaffold, ReadByNameScaffold
 from .reading_strategy import ReadingStrategyScaffold
 from .research_state import ResearchStateScaffold
 from .task_state import TaskStateScaffold
+from .test_agent import TestAgentScaffold
 from .tests_pass import TestsPassCheckScaffold
 from .unreadable_reply import UnreadableReplyScaffold
 from .workspace import WorkspaceEvidenceScaffold, WorkspaceInventoryScaffold
 
 # Hooks run in this order whatever order a profile lists scaffolds in. It matters in places:
-# start_turn messages appear in this order, edit_hints and insert_code extend an error before
+# start_turn messages appear in this order, test_agent needs Task State and decides which files may be edited, edit_hints and insert_code extend an error before
 # reading_strategy checks it for truncation, read_before_edit comes before the other edit guards,
 # check_imports comes before insert_imports (which makes the edit), unreadable_reply before the completion checks, and completion criteria follow task_state.
 REGISTRY: dict[str, type[Scaffold]] = {
     scaffold.name: scaffold
     for scaffold in (
         TaskStateScaffold,
+        TestAgentScaffold,
         ResearchStateScaffold,
         WorkspaceEvidenceScaffold,
         WorkspaceInventoryScaffold,
@@ -178,6 +180,18 @@ class ScaffoldSet:
             await scaffold.start_turn(ctx)
             if ctx.early_answer is not None:
                 return
+
+    def first_stage(self, ctx: TurnContext) -> tuple[Scaffold, int] | None:
+        """The scaffold that splits this turn between two agents, and the first one's tool calls."""
+        for scaffold in self.scaffolds:
+            calls = scaffold.first_stage_calls(ctx)
+            if calls is not None:
+                return scaffold, calls
+        return None
+
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        for scaffold in self.scaffolds:
+            scaffold.start_stage(ctx, stage)
 
     async def before_tool(self, ctx: TurnContext, call: ToolCall) -> str | None:
         for scaffold in self.scaffolds:

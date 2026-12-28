@@ -240,6 +240,9 @@ class RepeatedEditWarningScaffold(Scaffold):
     async def start_turn(self, ctx: TurnContext) -> None:
         self._failures.clear()
 
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        self._failures.clear()
+
     def reset(self) -> None:
         self._failures.clear()
 

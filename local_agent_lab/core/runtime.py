@@ -33,6 +33,8 @@ class RuntimeResult:
     trace: RunTrace
     called_tools: list[str] = field(default_factory=list)
     tool_results: list[str] = field(default_factory=list)
+    rounds: int = 0
+    limit_reached: bool = False
 
 
 class Runtime:
@@ -238,20 +240,23 @@ class Runtime:
         emit_content: bool = True,
         scaffolds: ScaffoldSet | None = None,
         ctx: TurnContext | None = None,
+        max_rounds: int | None = None,
+        answer_at_limit: bool = True,
     ) -> RuntimeResult:
         """Run the bounded model/tool cycle and return its final draft and trace.
 
         With ``scaffolds`` and their turn ``ctx``, each tool call goes through ``before_tool``
         and ``after_tool``, and a reply without tool calls goes through ``check_final``: a
         returned reminder adds the draft and the reminder to the context and the loop
-        continues (each scaffold owns its reminder budget).
+        continues (each scaffold owns its reminder budget). ``max_rounds`` replaces the tool-call limit;
+        without ``answer_at_limit`` the answer is empty when that limit is reached.
         """
         called_tools: list[str] = []
         tool_results: list[str] = []
         tool_definitions = self.tools.list_tools()
         tool_iterations = 0
         nudges = 0
-        while tool_iterations < self.settings.max_tool_iterations:
+        while tool_iterations < (self.settings.max_tool_iterations if max_rounds is None else max_rounds):
             content, tool_calls = await self._reply(
                 trace, messages, tool_definitions, on_event, current_user_index,
                 emit_content=emit_content,
@@ -265,7 +270,7 @@ class Runtime:
                     messages.append(ctx.prompts.automatic_message(nudge))
                     continue
                 answer = content.strip() or "Qwen returned an empty response. Please try again."
-                return RuntimeResult(answer, trace, called_tools, tool_results)
+                return RuntimeResult(answer, trace, called_tools, tool_results, rounds=tool_iterations)
 
             tool_iterations += 1
             messages.append(self._assistant_tool_message(content, tool_calls))
@@ -306,6 +311,14 @@ class Runtime:
                 if on_event:
                     on_event("tool_end", name)
 
+        answer = await self.answer_at_limit(trace, messages, ctx, on_event, emit_content) if answer_at_limit else ""
+        return RuntimeResult(answer, trace, called_tools, tool_results, rounds=tool_iterations, limit_reached=True)
+
+    async def answer_at_limit(
+        self, trace: RunTrace, messages: list[dict[str, Any]], ctx: TurnContext | None,
+        on_event: Callable[[str, str], None] | None, emit_content: bool,
+    ) -> str:
+        """Ask for the final answer, without tools, once the tool-call limit is reached."""
         prompts = ctx.prompts if ctx is not None else PromptLibrary.default()
         messages.append(prompts.automatic_message(prompts.text("base.tool_limit")))
         final_message_index = len(messages) - 1
@@ -314,5 +327,4 @@ class Runtime:
             current_user_index=final_message_index,
             emit_content=emit_content,
         )
-        answer = content.strip() or "Qwen returned an empty response. Please try again."
-        return RuntimeResult(answer, trace, called_tools, tool_results)
+        return content.strip() or "Qwen returned an empty response. Please try again."

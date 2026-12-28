@@ -31,6 +31,7 @@ Run `agent-lab scaffolds` for the current list with options.
 | `edit_hints` | A failed `edit_file` error shows the matching lines or the closest block |
 | `insert_code` | An `insert_code` tool that adds whole functions, tests or classes after a named definition, and advice to use it when an edit that adds code fails |
 | `repeated_edit_warning` | When the same edit fails twice, tells the model to stop resending it and why it fails |
+| `test_agent` | Splits a request that needs code and tests: a code agent may change only code, then a test agent, with its own prompt and fresh context, may change only tests. The harness writes the handover: the request, the code change and example tests. A new test must fail on the original code. Both share the tool-call limit (needs `task_state`, `completion_check`, `test_added_check` and `tests_pass_check`) |
 | `read_by_name` | `read_file` also takes the name of a function, class or test, and finds its file if no path is given. A long Python file comes back as imports and an outline, with one or two example tests if it is a test file. Replaces `find_function_or_method`; use it instead of `reading_strategy` |
 | `read_before_edit` | The first edit to a file the model hasn't read is not applied: it gets the file, or its imports and outline, and can send the edit again |
 | `check_imports` | Refuses an edit that adds an import of a package that isn't installed, or of a module or name the workspace doesn't have, and says where the name is defined |
@@ -56,6 +57,7 @@ Built in:
   (one reminder with every problem, so one check can't hide another),
   `repeated_edit_warning.show_lines` (a repeated failure shows the file's current lines) and `tests_pass_check.after_each_edit` (the result
   of each edit says which tests now fail). Replies are limited to 4,096 tokens (`max_reply_tokens`).
+- `edit_test_agent`: `edit` plus `test_agent`.
 
 ### Making your own
 

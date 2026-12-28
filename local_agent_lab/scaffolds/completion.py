@@ -43,6 +43,9 @@ class CompletionCheckScaffold(Scaffold):
         self.nudges_used = 0
         ctx.state.setdefault("completion_criteria", [])
 
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        self.nudges_used = 0
+
     def missing_files(self, ctx: TurnContext) -> list[str]:
         if not ctx.workspace_access:
             return []
@@ -196,6 +199,9 @@ class TestAddedCheckScaffold(Scaffold):
             if is_test_file(target)
         }
         ctx.state.setdefault("completion_criteria", []).append(self)
+
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        self.nudges_used = 0
 
     def status(self, ctx: TurnContext) -> list[dict[str, Any]]:
         """Per test-file target: collected tests before and after, for targets that were edited."""

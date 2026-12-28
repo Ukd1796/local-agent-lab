@@ -10,11 +10,11 @@ from typing import Any, Callable
 from .. import provenance
 from ..config import Settings
 from ..models import ModelClient
-from ..scaffolds.base import TurnContext
+from ..scaffolds.base import Scaffold, TurnContext
 from ..scaffolds.registry import ScaffoldSet
 from ..tools.interface import ToolInterface
 from ..trace import RunTrace
-from .runtime import Runtime
+from .runtime import Runtime, RuntimeResult
 
 
 logger = logging.getLogger("local-agent-lab")
@@ -221,6 +221,39 @@ class Agent:
         self._show_context(messages, tools, current_user_index, prompt_eval_count)
         return True
 
+    async def _run_two_agents(
+        self, splitter: Scaffold, first_calls: int, messages: list[dict[str, Any]], current_user_index: int,
+        shared: dict[str, Any],
+    ) -> RuntimeResult:
+        """The code agent, then the test agent with fresh messages and the tool calls that are left."""
+        ctx, trace = shared["ctx"], shared["trace"]
+        trace.agent = "code"
+        self.scaffolds.start_stage(ctx, "code")
+        first = await self.runtime.run(
+            messages=messages, current_user_index=current_user_index, max_rounds=first_calls, answer_at_limit=False, **shared,
+        )
+        handover = splitter.hand_over(ctx, first.rounds)
+        if handover is None:
+            if first.limit_reached:
+                first.answer = await self.runtime.answer_at_limit(trace, messages, ctx, shared["on_event"], shared["emit_content"])
+            trace.agent = None
+            return first
+        trace.agent = "test"
+        ctx.messages = handover
+        self.scaffolds.start_stage(ctx, "test")
+        if shared["on_event"] and shared["emit_content"] and first.answer:
+            shared["on_event"]("content", "\n\n")
+        second = await self.runtime.run(
+            messages=handover, current_user_index=len(handover) - 1,
+            max_rounds=self.settings.max_tool_iterations - first.rounds, **shared,
+        )
+        trace.agent = None
+        return RuntimeResult(
+            "\n\n".join(filter(None, [first.answer, second.answer])), trace,
+            [*first.called_tools, *second.called_tools], [*first.tool_results, *second.tool_results],
+            rounds=first.rounds + second.rounds, limit_reached=second.limit_reached,
+        )
+
     async def ask(
         self,
         prompt: str,
@@ -262,16 +295,15 @@ class Agent:
         messages = ctx.messages
         messages.extend([*self._context_messages(), current_turn[0]])
         current_user_index = len(messages) - 1
-        runtime_result = await self.runtime.run(
-            trace=trace,
-            messages=messages,
-            current_turn=current_turn,
-            current_user_index=current_user_index,
-            on_event=on_event,
-            emit_content=not ctx.defer_answer,
-            scaffolds=self.scaffolds,
-            ctx=ctx,
-        )
+        shared: dict[str, Any] = {
+            "trace": trace, "current_turn": current_turn, "on_event": on_event,
+            "emit_content": not ctx.defer_answer, "scaffolds": self.scaffolds, "ctx": ctx,
+        }
+        split = self.scaffolds.first_stage(ctx)
+        if split is None:
+            runtime_result = await self.runtime.run(messages=messages, current_user_index=current_user_index, **shared)
+        else:
+            runtime_result = await self._run_two_agents(*split, messages, current_user_index, shared)
         return await self._finish_turn(
             runtime_result.answer,
             current_turn,

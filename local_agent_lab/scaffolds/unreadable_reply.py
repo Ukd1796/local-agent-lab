@@ -27,6 +27,9 @@ class UnreadableReplyScaffold(Scaffold):
     async def start_turn(self, ctx: TurnContext) -> None:
         self._in_a_row = 0
 
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        self._in_a_row = 0
+
     def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
         self._in_a_row = 0
 

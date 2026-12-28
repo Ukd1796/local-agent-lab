@@ -153,6 +153,20 @@ class ReadByNameScaffold(Scaffold):
         return json.dumps(fields, ensure_ascii=False)
 
 
+def file_basics(path: str, source: str, names: tuple[str, ...] = ()) -> str:
+    """A short file whole, or a long one's imports, outline and (for tests) examples, preferring ones that use ``names``."""
+    if len(source) <= SHORT_CHARS:
+        return f"The whole file:\n{source}"
+    tree = python.parse(source) if path.endswith(".py") else None
+    if tree is None:
+        return f"The start of the file:\n{source[:SHORT_CHARS // 2]}"
+    examples = example_tests(path, source, names)
+    return (
+        f"Its imports:\n{python.imports(source, tree)}\n\nWhat it contains, by line:\n{python.outline(source, tree)}"
+        + (f"\n\nExamples of its tests:\n{examples}" if examples else "")
+    )
+
+
 class ReadBeforeEditScaffold(Scaffold):
     name = "read_before_edit"
     summary = (
@@ -172,6 +186,10 @@ class ReadBeforeEditScaffold(Scaffold):
     def reset(self) -> None:
         self._seen.clear()
 
+    def start_stage(self, ctx: TurnContext, stage: str) -> None:
+        # Another agent's reads don't count, but files shown in the handover do.
+        self._seen = {Path(path).as_posix() for path in ctx.state.get("files_shown", [])}
+
     async def before_tool(self, ctx: TurnContext, call: ToolCall) -> str | None:
         if call.name not in EDIT_TOOLS or not isinstance(call.arguments, dict):
             return None
@@ -182,20 +200,7 @@ class ReadBeforeEditScaffold(Scaffold):
         if source is None:
             return None  # A new file, or a path the tool will refuse.
         self._seen.add(path)
-        return _error(call.name, ctx.prompts.text("read_before_edit.error", path=path, shown=self._basics(path, source)))
-
-    @staticmethod
-    def _basics(path: str, source: str) -> str:
-        if len(source) <= SHORT_CHARS:
-            return f"The whole file:\n{source}"
-        tree = python.parse(source) if path.endswith(".py") else None
-        if tree is None:
-            return f"The start of the file:\n{source[:SHORT_CHARS // 2]}"
-        examples = example_tests(path, source)
-        return (
-            f"Its imports:\n{python.imports(source, tree)}\n\nWhat it contains, by line:\n{python.outline(source, tree)}"
-            + (f"\n\nExamples of its tests:\n{examples}" if examples else "")
-        )
+        return _error(call.name, ctx.prompts.text("read_before_edit.error", path=path, shown=file_basics(path, source)))
 
     def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
         if call.name not in EDIT_TOOLS | {"read_file"} or not call.succeeded:

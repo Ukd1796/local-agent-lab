@@ -99,11 +99,12 @@ class ProfileTests(unittest.TestCase):
     def test_builtins(self):
         loaded = self.load()
         self.assertEqual(profiles.resolve("minimal", loaded).scaffolds, ())
-        edit_only = {"read_by_name", "read_before_edit", "check_imports", "insert_imports", "unreadable_reply", "clear_edit_errors"}
+        edit_only = {"read_by_name", "read_before_edit", "check_imports", "insert_imports", "unreadable_reply", "test_agent", "clear_edit_errors"}
         full = profiles.resolve("full", loaded)
         self.assertEqual(full.scaffolds, tuple(name for name in REGISTRY if name not in edit_only))
         edit = profiles.resolve("edit", loaded)
-        self.assertEqual(set(edit.scaffolds), set(REGISTRY) - {"reading_strategy"})
+        self.assertEqual(set(edit.scaffolds), set(REGISTRY) - {"reading_strategy", "test_agent"})
+        self.assertEqual(set(profiles.resolve("edit_test_agent", loaded).scaffolds), set(REGISTRY) - {"reading_strategy"})
         self.assertEqual(edit.settings["max_reply_tokens"], 4096)
 
     def test_extends_chain_merges_scaffolds_settings_and_options(self):
