@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import ast
 import difflib
+import importlib.util
 import io
 import textwrap
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -166,3 +168,77 @@ def insert_definitions(source: str, after: str, code: str) -> tuple[str, dict[st
         "end_line": start + block.count("\n") - 1,
         "location": f"inside class {parent.name}" if parent is not None else "top level of the file",
     }
+
+
+def _is_main_block(node: ast.stmt) -> bool:
+    return (
+        isinstance(node, ast.If) and isinstance(node.test, ast.Compare)
+        and isinstance(node.test.left, ast.Name) and node.test.left.id == "__name__"
+    )
+
+
+def split_imports(code: str) -> tuple[list[ast.Import | ast.ImportFrom], str]:
+    """The top-level imports in ``code``, and the rest of it without them and without a ``__main__`` block."""
+    text, tree = _parse_code(code)
+    found = [node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))]
+    removed = [node for node in tree.body if node in found or _is_main_block(node)]
+    if not removed:
+        return [], code
+    dropped = {line for node in removed for line in range(node.lineno, (node.end_lineno or node.lineno) + 1)}
+    rest = "".join(line for number, line in enumerate(io.StringIO(text), 1) if number not in dropped)
+    if not rest.strip():
+        raise ValueError("code has no function, method or class; to add only an import, use edit_file")
+    return found, rest
+
+
+def _bound(alias: ast.alias, node: ast.Import | ast.ImportFrom) -> tuple[str, tuple[Any, ...]]:
+    """The name an import defines, and what it refers to."""
+    if isinstance(node, ast.ImportFrom):
+        return alias.asname or alias.name, (node.level, node.module, alias.name)
+    # `import a.b` defines `a`, and may be repeated for `a.c`.
+    return (alias.asname, (0, alias.name, None)) if alias.asname else (alias.name, (0, alias.name, None))
+
+
+def add_imports(source: str, nodes: list[ast.Import | ast.ImportFrom], root: Path) -> tuple[str, list[str]]:
+    """``source`` with the imports it doesn't have yet added after its own, and those lines."""
+    tree = ast.parse(source)
+    existing = dict(
+        _bound(alias, node) for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names
+    )
+    added: list[str] = []
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            continue  # Has to be the first statement, and changes how the whole file is read.
+        missing = []
+        for alias in node.names:
+            name, target = _bound(alias, node)
+            if existing.get(name, target) != target:
+                raise ValueError(f"{name} is already imported from somewhere else in this file; use the existing one")
+            if name not in existing:
+                missing.append(alias)
+                existing[name] = target
+        for alias in missing:
+            module = (node.module or "") if isinstance(node, ast.ImportFrom) else alias.name
+            top = module.split(".", 1)[0]
+            if getattr(node, "level", 0) or (root / top).is_dir() or (root / f"{top}.py").is_file():
+                continue
+            if importlib.util.find_spec(top) is None:
+                hint = "; write tests with unittest, as in the rest of the project" if top == "pytest" else ""
+                raise ValueError(f"the package {top} is not installed, so it cannot be imported{hint}")
+        if missing:
+            kept = ast.Import(missing) if isinstance(node, ast.Import) else ast.ImportFrom(node.module, missing, node.level)
+            added.append(ast.unparse(kept))
+    if not added:
+        return source, []
+    position = 0
+    for index, node in enumerate(tree.body):
+        docstring = index == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        if isinstance(node, (ast.Import, ast.ImportFrom)) or docstring:
+            position = node.end_lineno or node.lineno
+        elif isinstance(node, DEFINITIONS):
+            break
+    lines = list(io.StringIO(source))
+    lines[position:position] = [line + "\n" for line in added]
+    updated = "".join(lines)
+    compile(updated, "<updated file>", "exec", dont_inherit=True)
+    return updated, added

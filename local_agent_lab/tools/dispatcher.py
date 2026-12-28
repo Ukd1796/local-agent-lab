@@ -205,6 +205,12 @@ class ToolDispatcher:
             }, "required": ["path"]},
             handler=self.filesystem.read_file,
             workspace_only=True,
+            variants={"read_by_name": (PromptRef("read_by_name.tool.read_file"), {"type": "object", "properties": {
+                "path": {"type": "string", "description": "File path relative to the workspace root; optional with name"},
+                "name": {"type": "string", "description": "A function, method, class or test, such as record_search or Parser.read"},
+                "start_line": {"type": "integer", "minimum": 1, "description": "First line to read (1-based)"},
+                "end_line": {"type": "integer", "minimum": 1, "description": "Last line to read, inclusive"},
+            }})},
         )
         self.register_tool(
             name="search_files",
@@ -220,6 +226,7 @@ class ToolDispatcher:
             }, "required": ["query"]},
             handler=self.filesystem.search_files,
             workspace_only=True,
+            variants={"read_by_name": (PromptRef("read_by_name.tool.search_files"), None)},
         )
         self.register_tool(
             name="write_file",
@@ -271,6 +278,10 @@ class ToolDispatcher:
                 "after": {"type": "string", "description": "Name of an existing function, method or class, such as test_login or LoginTests"},
                 "code": {"type": "string", "description": "The complete new function, method or class, without imports"},
             }, "required": ["path", "after", "code"]},
+            optional_properties={"insert_imports": {"code": {
+                "type": "string",
+                "description": "The complete new function, method or class. Imports it needs may come first; they go to the top of the file",
+            }}},
             handler=self.filesystem.insert_code,
             workspace_only=True,
             scaffold="insert_code",
@@ -293,6 +304,7 @@ class ToolDispatcher:
             }, "required": ["path", "name"]},
             handler=self.filesystem.find_function_or_method,
             workspace_only=True,
+            replaced_by="read_by_name",
         )
 
     def register_tool(
@@ -305,6 +317,8 @@ class ToolDispatcher:
         workspace_only: bool = False,
         optional_properties: dict[str, dict[str, Any]] | None = None,
         scaffold: str | None = None,
+        variants: dict[str, tuple[PromptRef, dict[str, Any] | None]] | None = None,
+        replaced_by: str | None = None,
     ) -> None:
         """Register another tool so the model can select it by name and description.
 
@@ -312,7 +326,8 @@ class ToolDispatcher:
         (``<scaffold>.tool.<key>`` in local_agent_lab/prompts/), shown only while that scaffold is
         enabled; ``optional_properties[<scaffold>]`` parameters likewise. This lets a guard own
         the sentences and parameters that describe it. With ``scaffold``, the whole tool is only
-        available while that scaffold is enabled.
+        available while that scaffold is enabled; with ``replaced_by``, only while that one is not.
+        ``variants[<scaffold>]`` replaces the whole description, and the parameters unless None.
         """
         if not name or name in self._tools:
             raise ValueError(f"Tool name is empty or already registered: {name!r}")
@@ -323,6 +338,8 @@ class ToolDispatcher:
             "handler": handler,
             "workspace_only": workspace_only,
             "scaffold": scaffold,
+            "variants": variants or {},
+            "replaced_by": replaced_by,
         }
 
     def set_scaffold_tools(self, scaffolds: set[str], texts: dict[str, str]) -> None:
@@ -331,12 +348,14 @@ class ToolDispatcher:
 
     def _definition(self, name: str) -> ToolDefinition:
         tool = self._tools[name]
-        description = tool["description"]
+        description, parameters = tool["description"], tool["parameters"]
+        for scaffold, (text, schema) in tool["variants"].items():
+            if scaffold in self.enabled_scaffolds:
+                description, parameters = [text], schema or parameters
         if not isinstance(description, str):
             description = "".join(
                 part if isinstance(part, str) else self.tool_texts.get(part.id, "") for part in description
             )
-        parameters = tool["parameters"]
         extra = {
             key: schema
             for scaffold, properties in tool["optional_properties"].items() if scaffold in self.enabled_scaffolds
@@ -354,6 +373,8 @@ class ToolDispatcher:
         )
 
     def _enabled(self, tool: dict[str, Any]) -> bool:
+        if tool["replaced_by"] in self.enabled_scaffolds:
+            return False
         return tool["scaffold"] is None or tool["scaffold"] in self.enabled_scaffolds
 
     def list_tools(self) -> list[ToolDefinition]:

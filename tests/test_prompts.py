@@ -33,7 +33,7 @@ class PromptLibraryTests(unittest.TestCase):
         self.assertEqual(owners - set(REGISTRY), {"base"})
 
     def test_fragments_are_placed_by_anchor_not_number(self):
-        full = PromptLibrary(list(REGISTRY))
+        full = PromptLibrary(profiles.resolve("full").scaffolds)
         self.assertEqual([fragment.id for fragment in full.fragment_order() if fragment.section == "workspace"], [
             "base.system.locate_files", "reading_strategy.system.focused_reads", "task_state.system.targets",
             "reading_strategy.system.truncation", "base.system.tool_failures",

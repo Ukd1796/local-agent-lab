@@ -145,6 +145,8 @@ class OpenAIChat:
         """One reply, shaped like Ollama's. ``think`` is ignored: this is for models without a thinking mode."""
         body: dict[str, Any] = {"model": self._model, "messages": openai_messages(messages)}
         body.update({key: value for key, value in self.settings.sampling().items() if key != "top_k"})
+        if self.settings.max_reply_tokens:
+            body["max_completion_tokens"] = self.settings.max_reply_tokens
         if tools:
             body["tools"] = LocalOllama._format_tools(tools)
         if isinstance(format, dict):

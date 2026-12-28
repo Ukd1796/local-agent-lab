@@ -1,0 +1,12 @@
+# clear_edit_errors: replacements for the errors of edit_file and insert_code. Each names the cause and one next step.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+no_change = "old_text and new_text are the same, so nothing was changed. Put the changed code in new_text."
+new_code = "old_text must be text that is already in $path, but $names is not in it: that is your new code. To add it, call insert_code with after set to $after and only the new code."
+nothing_similar = "Nothing in $path looks like old_text. Read the part you want to change with read_file, then copy old_text from the result."
+differs = '''
+old_text is almost the same as lines $start-$end, but not exactly: $differences. This is the text in the file; copy old_text from it:
+$block'''
+no_name = "$path has no function, method or class named $after, so nothing was added. after must name something that is already in the file. Send the call again with after set to $places."
+no_name_own = "$after is the name of your new code, so nothing was added. after must name something that is already in $path; the new code goes after it. Send the call again with after set to $places."

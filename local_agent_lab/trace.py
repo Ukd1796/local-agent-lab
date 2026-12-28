@@ -260,6 +260,7 @@ class RunTrace:
             result_chars=len(result),
             model_result_truncated=model_result_truncated,
             **error,
+            **({"tests": payload["tests"]} if self.record_edits and success and isinstance(payload.get("tests"), str) else {}),
         )
         next_id = sum(event.kind == TraceEventKind.TOOL_EVIDENCE for event in self.events) + 1
         record = ToolEvidenceRecord.from_tool_result(f"E{next_id}", tool, result)

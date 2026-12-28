@@ -1,0 +1,19 @@
+name = "edit"
+description = "full, changed for editing code: read by name, read before editing, test results after each edit, one reminder with every problem, clearer edit errors."
+extends = "full"
+scaffolds = [
+    "-reading_strategy",  # Its advice is about find_function_or_method, which read_by_name replaces.
+    "+read_by_name",
+    "+read_before_edit",
+    "+insert_imports",
+    "+clear_edit_errors",
+]
+
+[settings]
+max_reply_tokens = 4096  # The longest normal reply in 1,175 saved ones was 3,017 tokens.
+
+[scaffold_options.completion_check]
+report_together = true
+
+[scaffold_options.tests_pass_check]
+after_each_edit = true

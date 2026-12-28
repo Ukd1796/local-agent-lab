@@ -1,0 +1,8 @@
+# read_before_edit: the refusal of an edit to a file that was not read ($shown is the file, or its imports and outline).
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+error = '''
+nothing was changed, because you have not read $path yet. $shown
+
+Check your edit against this, correct it if needed, and send it again. If the lines you want to change are not shown, read them first with read_file.'''

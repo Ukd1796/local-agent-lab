@@ -108,6 +108,18 @@ def _similarity(block: str, old_text: str) -> float:
     return difflib.SequenceMatcher(None, _TOKEN.findall(block), _TOKEN.findall(old_text), autojunk=False).ratio()
 
 
+def closest_block(content: str, old_text: str) -> tuple[float, int, int]:
+    """The block of ``content`` most like ``old_text``: similarity, 0-based first line, number of lines."""
+    lines, target = content.splitlines(), old_text.splitlines() or [old_text]
+    size = len(target)
+    best_ratio, best_start = 0.0, 0
+    for start in _candidate_starts(lines, target):
+        ratio = _similarity("\n".join(lines[start:start + size]), old_text)
+        if ratio > best_ratio:
+            best_ratio, best_start = ratio, start
+    return best_ratio, best_start, size
+
+
 def mismatch_hint(content: str, old_text: str, occurrences: int, prompts: PromptLibrary | None = None) -> str:
     """Explain an edit_file mismatch so the model can correct old_text instead of guessing."""
     prompts = prompts or PromptLibrary.default()
@@ -119,12 +131,7 @@ def mismatch_hint(content: str, old_text: str, occurrences: int, prompts: Prompt
         return prompts.text("edit_hints.multiple", count=occurrences, lines=", ".join(map(str, starts)))
     lines = content.splitlines()
     target = old_text.splitlines() or [old_text]
-    size = len(target)
-    best_ratio, best_start = 0.0, 0
-    for start in _candidate_starts(lines, target):
-        ratio = _similarity("\n".join(lines[start:start + size]), old_text)
-        if ratio > best_ratio:
-            best_ratio, best_start = ratio, start
+    best_ratio, best_start, size = closest_block(content, old_text)
     if best_ratio < 0.5:
         return prompts.text("edit_hints.no_similar") + prompts.text("edit_hints.adding")
     window_lines = lines[best_start:best_start + size]

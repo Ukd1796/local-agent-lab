@@ -59,6 +59,7 @@ SETTINGS: dict[str, tuple[str, Any]] = {
     "num_ctx": ("num_ctx", parse_num_ctx),
     "think": ("ollama_think", _boolean),
     "max_tool_iterations": ("max_tool_iterations", _int_in(1, 20)),
+    "max_reply_tokens": ("max_reply_tokens", _int_in(256, 32768)),
     "max_history_turns": ("max_history_turns", _int_in(1, 50)),
     "max_context_chars": ("max_context_chars", _int_in(4000, 200000)),
     "max_tool_result_chars": ("max_tool_result_chars", _int_in(500, 200000)),

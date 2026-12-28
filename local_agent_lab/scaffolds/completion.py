@@ -30,12 +30,14 @@ class CompletionCheckScaffold(Scaffold):
     requires = ("task_state",)
     reason = "missing_files"
 
-    def __init__(self, max_nudges: int = 2) -> None:
+    def __init__(self, max_nudges: int = 2, report_together: bool = False) -> None:
         self.max_nudges = max_nudges
+        self.report_together = report_together
         self.nudges_used = 0
 
     def options(self) -> dict[str, Any]:
-        return {"max_nudges": self.max_nudges}
+        # Listed only when on, so setups without it keep the fingerprint of their earlier runs.
+        return {"max_nudges": self.max_nudges, **({"report_together": True} if self.report_together else {})}
 
     async def start_turn(self, ctx: TurnContext) -> None:
         self.nudges_used = 0
@@ -59,6 +61,8 @@ class CompletionCheckScaffold(Scaffold):
         }
 
     def check_final(self, ctx: TurnContext, draft: str, nudges_so_far: int) -> str | None:
+        if self.report_together:
+            return self._check_all(ctx, draft, nudges_so_far)
         for criterion in [self, *ctx.state.get("completion_criteria", [])]:
             failure = criterion.completion_failure(ctx)
             if failure is None:
@@ -75,6 +79,31 @@ class CompletionCheckScaffold(Scaffold):
             # How to add code only helps when code is missing, not when something has to be repaired.
             return failure["nudge"] + (ctx.state.get("edit_reminder", "") if failure.get("adds_code", True) else "")
         return None
+
+    def _check_all(self, ctx: TurnContext, draft: str, nudges_so_far: int) -> str | None:
+        """One reminder with every problem, sent while any of them has reminders left."""
+        failures = [
+            (criterion, failure) for criterion in [self, *ctx.state.get("completion_criteria", [])]
+            if (failure := criterion.completion_failure(ctx)) is not None
+        ]
+        if not any(criterion.nudges_used < criterion.max_nudges for criterion, _ in failures):
+            return None
+        event: dict[str, Any] = {}
+        for criterion, failure in failures:
+            criterion.nudges_used += 1
+            event.update({key: value for key, value in failure["event"].items() if value or key not in event})
+        if ctx.trace.record_edits:
+            event["draft"] = draft
+        ctx.trace.completion_check(
+            status="nudged", reason=failures[0][0].reason, reasons=[criterion.reason for criterion, _ in failures],
+            **event, nudge=nudges_so_far + 1, draft_chars=len(draft),
+        )
+        texts = [failure["nudge"].strip() for _, failure in failures]
+        if len(texts) > 1:
+            problems = "\n\n".join(f"{number}. {text}" for number, text in enumerate(texts, 1))
+            texts = [ctx.prompts.text("completion_check.several", count=len(texts), problems=problems)]
+        adds_code = any(failure.get("adds_code", True) for _, failure in failures)
+        return texts[0] + (ctx.state.get("edit_reminder", "") if adds_code else "")
 
     def finish_turn(self, ctx: TurnContext, answer: str) -> str:
         if not (ctx.state.get("files_to_modify") and ctx.workspace_access):

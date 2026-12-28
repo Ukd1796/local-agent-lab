@@ -33,7 +33,8 @@ class LocalOllama:
         self.settings = replace(self.settings, seed=seed)
 
     def _model_options(self) -> dict[str, Any]:
-        return {"num_ctx": self.settings.num_ctx, **self.settings.sampling()}
+        limit = {"num_predict": self.settings.max_reply_tokens} if self.settings.max_reply_tokens else {}
+        return {"num_ctx": self.settings.num_ctx, **limit, **self.settings.sampling()}
 
     @staticmethod
     def _format_tools(tools: list[ToolDefinition | dict[str, Any]] | None) -> list[dict[str, Any]]:

@@ -99,7 +99,12 @@ class ProfileTests(unittest.TestCase):
     def test_builtins(self):
         loaded = self.load()
         self.assertEqual(profiles.resolve("minimal", loaded).scaffolds, ())
-        self.assertEqual(profiles.resolve("full", loaded).scaffolds, tuple(REGISTRY))
+        edit_only = {"read_by_name", "read_before_edit", "insert_imports", "clear_edit_errors"}
+        full = profiles.resolve("full", loaded)
+        self.assertEqual(full.scaffolds, tuple(name for name in REGISTRY if name not in edit_only))
+        edit = profiles.resolve("edit", loaded)
+        self.assertEqual(set(edit.scaffolds), set(REGISTRY) - {"reading_strategy"})
+        self.assertEqual(edit.settings["max_reply_tokens"], 4096)
 
     def test_extends_chain_merges_scaffolds_settings_and_options(self):
         self.write("base8b", 'extends = "full"\nscaffolds = ["-research_state"]\n[settings]\nnum_ctx = "16k"\nthink = false\n'
@@ -159,7 +164,7 @@ class ProfileTests(unittest.TestCase):
     def test_starter_profile_loads_back_and_matches_its_model(self):
         self.write("mine", profiles.starter_profile("mine", "full", ["qwen3:14b"]))
         resolved = profiles.select("qwen3:14b", profiles=self.load())
-        self.assertEqual((resolved.name, resolved.scaffolds), ("mine", tuple(REGISTRY)))
+        self.assertEqual((resolved.name, resolved.scaffolds), ("mine", profiles.resolve("full").scaffolds))
 
     def test_environment_folder_is_searched(self):
         self.write("from-env", 'extends = "minimal"\n')

@@ -14,3 +14,16 @@ The tests were run after your changes and did not finish properly:
 $details
 
 Fix the cause with edit_file, then give your final answer.'''
+edit_passing = "The tests were run after this edit: nothing that worked before fails."
+edit_failing = '''
+The edit was applied and the tests were run. $count now fail:
+
+$details
+
+If you still have to change something else for this, do that next. Otherwise find out whether the test or the code is wrong and fix it.'''
+edit_not_finished = '''
+The edit was applied, but the tests no longer run properly:
+
+$details
+
+Fix this before anything else.'''

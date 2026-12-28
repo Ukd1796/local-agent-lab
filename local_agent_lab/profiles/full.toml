@@ -1,5 +1,5 @@
 name = "full"
-description = "Every scaffold."
+description = "Every general scaffold. The ones made for the edit profile are not included."
 scaffolds = [
     "task_state",
     "research_state",

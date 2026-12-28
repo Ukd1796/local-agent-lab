@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .insert_code import insert_definitions
+from .insert_code import add_imports, insert_definitions, split_imports
 
 
 IGNORED_DIRS = {
@@ -314,7 +314,7 @@ class WorkspaceFiles:
         path.write_text(updated, encoding="utf-8")
         return {"path": Path(relative).as_posix(), "replacements": 1, "bytes_written": len(updated.encode("utf-8"))}
 
-    def insert_code(self, arguments: dict[str, Any]) -> dict[str, Any]:
+    def insert_code(self, arguments: dict[str, Any], *, with_imports: bool = False) -> dict[str, Any]:
         """Add whole functions, methods or classes to a Python file, after a named definition."""
         relative = str(arguments.get("path", ""))
         after, code = arguments.get("after"), arguments.get("code")
@@ -325,7 +325,16 @@ class WorkspaceFiles:
         path = self._resolve(relative)
         if path.suffix != ".py":
             raise ValueError("insert_code supports Python (.py) files; use edit_file for other files")
+        nodes, code = split_imports(code) if with_imports else ([], code)
         updated, details = insert_definitions(self._text_file(path), after, code)
+        if nodes:
+            updated, added = add_imports(updated, nodes, self.root)
+            if added:
+                shift = sum(line.count("\n") + 1 for line in added)
+                details = {
+                    **details, "start_line": details["start_line"] + shift, "end_line": details["end_line"] + shift,
+                    "imports_added": added,
+                }
         if len(updated.encode("utf-8")) > MAX_FILE_BYTES:
             raise ValueError(f"edited file exceeds the {MAX_FILE_BYTES}-byte limit")
         path.write_text(updated, encoding="utf-8")

@@ -1,0 +1,20 @@
+# read_by_name: how to read code by name; replaces the descriptions of read_file and search_files.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[system.reading]
+section = "workspace"
+after = "base.system.locate_files"
+text = '''
+- To see a function, method, class or test, call read_file with its name. Leave out path if you don't know the
+  file. Read what you will change, and the imports of its file, before editing.'''
+
+[tool]
+read_file = "Read code or text in the workspace. If you know the name of a function, method, class or test, pass name: you get its code, its line numbers and the file's imports in one call. Leave out path if you don't know the file. Pass start_line and end_line to read exact lines. With only a path you get the whole file, or for a long Python file its imports and an outline."
+search_files = "Find text in workspace files when you don't know the name of a function, class or test. To see code whose name you know, use read_file with name instead: it finds and reads it in one call."
+
+[text]
+long_file = "This file is too long to show whole. Call read_file with this path and a name from the outline, or with start_line and end_line."
+long_class = "This class is too long to show whole. Call read_file with name set to $name.<method>, or with start_line and end_line."
+several = "Several definitions have this name. Call read_file again with the path and the full name of the one you want."
+text_only = "Nothing is defined with the name $name; these lines mention it. Call read_file with the path and lines you want."
+not_found = "$name was not found in $where.$similar Check the name, or use search_files to look for other text."

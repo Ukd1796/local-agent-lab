@@ -31,6 +31,8 @@ class Settings:
     # Context window (tokens) requested from Ollama for every call. Ollama's own default is
     # much smaller and silently drops the start of longer prompts (system prompt, task state).
     num_ctx: int = 32_768
+    # Longest reply (tokens). None means no limit: a model that keeps repeating itself then never stops.
+    max_reply_tokens: int | None = None
     # Sampling options. None means "not sent": Ollama then uses the model's own default.
     temperature: float | None = None
     top_p: float | None = None
