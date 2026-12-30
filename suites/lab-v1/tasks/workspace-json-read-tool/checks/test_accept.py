@@ -40,6 +40,12 @@ class ReadJsonTool(unittest.TestCase):
         self.assertIsNotNone(tool, "read_json is not registered")
         self.assertIn("path", tool.parameters["properties"])
 
+    def test_existing_tools_are_still_registered(self):
+        names = {tool.name for tool in ToolDispatcher(self.settings, workspace_access=True).list_tools()}
+        existing = {"calculator", "edit_file", "find_function_or_method", "get_current_time", "list_files",
+                    "read_file", "search_files", "web_search", "write_file"}
+        self.assertEqual(existing - names, set(), "existing tools were lost")
+
     def test_returns_parsed_values(self):
         for path, value in (("object.json", {"a": [1, {"b": None}]}), ("array.json", [1, 2, 3]), ("scalar.json", "text")):
             with self.subTest(path=path):
