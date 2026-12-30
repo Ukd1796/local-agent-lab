@@ -22,9 +22,9 @@ class SourceUrlWhitespace(unittest.TestCase):
     def test_the_first_result_is_kept(self):
         manager = ResearchStateManager()
         manager.record_search("q", results({"title": "First", "url": " https://example.test/a", "snippet": "one"}))
-        manager.record_search("q", results({"title": "First", "url": "https://example.test/a ", "snippet": "one"}))
-        self.assertEqual(manager.state.candidate_sources[0]["title"], "First")
-        self.assertEqual(len(manager.state.candidate_sources), 1)
+        manager.record_search("q", results({"title": "Second", "url": "https://example.test/a ", "snippet": "one"}))
+        # Another title may be stored as a second source, as before, but it must not replace the first one.
+        self.assertEqual(manager.state.candidate_sources[0], {"title": "First", "url": "https://example.test/a"})
 
     def test_distinct_urls_stay_distinct_and_reset_still_works(self):
         manager = ResearchStateManager()
@@ -33,3 +33,6 @@ class SourceUrlWhitespace(unittest.TestCase):
         self.assertEqual(len(manager.state.candidate_sources), 2)
         manager.set_objective("two")
         self.assertEqual(manager.state.candidate_sources, [])
+        # A URL seen under the old objective is new again under this one.
+        manager.record_search("q", results({"title": "A", "url": "https://example.test/a"}))
+        self.assertEqual([source["url"] for source in manager.state.candidate_sources], ["https://example.test/a"])

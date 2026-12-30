@@ -30,6 +30,17 @@ class ResearchStateCap(unittest.TestCase):
         urls = {source["url"] for source in manager.state.candidate_sources}
         self.assertTrue(all(snippet["source"] in urls for snippet in manager.state.candidate_snippets))
 
+    def test_references_stay_consistent_when_some_results_have_no_snippet(self):
+        manager = ResearchStateManager()
+        for index in range(300):
+            text = "" if index % 3 == 0 else f"snippet {index}"
+            manager.record_search("q", json.dumps({"results": [
+                {"title": f"T{index}", "url": f"https://example.test/{index}", "snippet": text},
+            ]}))
+        urls = {source["url"] for source in manager.state.candidate_sources}
+        orphans = [item["source"] for item in manager.state.candidate_snippets if item["source"] not in urls]
+        self.assertEqual(orphans, [], "snippets whose source was trimmed away")
+
     def test_deduplication_serialization_and_reset(self):
         manager = ResearchStateManager()
         manager.set_objective("one")
