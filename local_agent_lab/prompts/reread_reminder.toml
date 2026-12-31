@@ -1,0 +1,6 @@
+# reread_reminder: sent after a read or search that showed the model nothing new.
+# Placeholders such as $name are filled in by the harness; write $$ for a literal dollar sign.
+
+[text]
+read = "You have already read lines $start-$end of $path, and they have not changed since. Reading them again shows nothing new. If you know what to do, take the next step now: make the edit, or answer if nothing is left to do. Otherwise look at something you have not read yet."
+search = "You have already made this exact $tool call, and no file has changed since, so the result is the same. If you know what to do, take the next step now: make the edit, or answer if nothing is left to do. Otherwise look for something else."

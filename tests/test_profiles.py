@@ -20,6 +20,9 @@ from local_agent_lab.scaffolds import (
 from local_agent_lab.tools import ToolDispatcher
 from tests.test_tool_dispatch import FakeOllama, response, settings, tool_call
 
+ADD_ONS = ("read_by_name", "reread_reminder")  # Known, but not part of full.
+FULL = tuple(name for name in REGISTRY if name not in ADD_ONS)
+
 
 class RecordingOllama(FakeOllama):
     """FakeOllama that snapshots each request at call time (the runtime mutates the list afterwards)."""
@@ -99,7 +102,8 @@ class ProfileTests(unittest.TestCase):
     def test_builtins(self):
         loaded = self.load()
         self.assertEqual(profiles.resolve("minimal", loaded).scaffolds, ())
-        self.assertEqual(profiles.resolve("full", loaded).scaffolds, tuple(REGISTRY))
+        self.assertEqual(profiles.resolve("full", loaded).scaffolds, FULL)
+        self.assertEqual(set(profiles.resolve("full_read", loaded).scaffolds) ^ set(FULL), {*ADD_ONS, "reading_strategy"})
 
     def test_extends_chain_merges_scaffolds_settings_and_options(self):
         self.write("base8b", 'extends = "full"\nscaffolds = ["-research_state"]\n[settings]\nnum_ctx = "16k"\nthink = false\n'
@@ -159,7 +163,7 @@ class ProfileTests(unittest.TestCase):
     def test_starter_profile_loads_back_and_matches_its_model(self):
         self.write("mine", profiles.starter_profile("mine", "full", ["qwen3:14b"]))
         resolved = profiles.select("qwen3:14b", profiles=self.load())
-        self.assertEqual((resolved.name, resolved.scaffolds), ("mine", tuple(REGISTRY)))
+        self.assertEqual((resolved.name, resolved.scaffolds), ("mine", FULL))
 
     def test_environment_folder_is_searched(self):
         self.write("from-env", 'extends = "minimal"\n')

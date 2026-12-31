@@ -35,7 +35,7 @@ class PromptLibraryTests(unittest.TestCase):
     def test_fragments_are_placed_by_anchor_not_number(self):
         full = PromptLibrary(list(REGISTRY))
         self.assertEqual([fragment.id for fragment in full.fragment_order() if fragment.section == "workspace"], [
-            "base.system.locate_files", "reading_strategy.system.focused_reads", "task_state.system.targets",
+            "base.system.locate_files", "read_by_name.system.reading", "reading_strategy.system.focused_reads", "task_state.system.targets",
             "reading_strategy.system.truncation", "base.system.tool_failures",
         ])
         # Without the anchor's owner, a fragment still lands in its section.

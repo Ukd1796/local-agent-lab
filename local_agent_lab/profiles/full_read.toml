@@ -1,0 +1,8 @@
+name = "full_read"
+description = "full, with code read by name in one call and a reminder when the model rereads something."
+extends = "full"
+scaffolds = [
+    "-reading_strategy",  # Its advice is about find_function_or_method, which read_by_name replaces.
+    "+read_by_name",
+    "+reread_reminder",
+]

@@ -32,6 +32,8 @@ Run `agent-lab scaffolds` for the current list with options.
 | `insert_code` | An `insert_code` tool that adds whole functions, tests or classes after a named definition, and advice to use it when an edit that adds code fails |
 | `repeated_edit_warning` | When the same edit fails twice, tells the model to stop resending it and why it fails |
 | `reading_strategy` | Guidance for focused reads, and a follow-up after every truncated result |
+| `read_by_name` | `read_file` also takes a function, class or test name and returns its code in one call; a long Python file comes back as imports and an outline. Replaces `find_function_or_method`, so use it instead of `reading_strategy` |
+| `reread_reminder` | When a read or search shows nothing new and no file has changed, says so and asks for the next step |
 | `completion_check` | Sends the model back if it stops before changing the Task State `files_to_modify` (needs `task_state`) |
 | `test_added_check` | An edit to a test target must add a test the runner will collect (needs `completion_check`) |
 | `tests_pass_check` | After edits, runs the suite's tests and sends new failures back to the model, up to twice (needs `completion_check`). Experiments only: it never runs code in a normal session's workspace |
@@ -41,7 +43,8 @@ removes all of them.
 
 ## Profiles
 
-Built in: `minimal` (the default, no scaffolds) and `full` (every scaffold).
+Built in: `minimal` (the default, no scaffolds), `full` (every scaffold except `read_by_name` and `reread_reminder`)
+and `full_read` (`full` with those two instead of `reading_strategy`).
 
 ### Making your own
 
