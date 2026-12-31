@@ -142,13 +142,22 @@ In an agent run, the prompt grew to ~26,900 characters while the tokens Ollama a
 fix, the token count tracked the prompt size and those behaviours disappeared. That was one run per condition,
 so it is not yet a measured effect. Producing measured effects like this is what the project is for.
 
-## What I am building next
-- Tasks from other repositories, which the harness wasn't tuned on
-- More repeats, and more recent open models, especially small ones
-- Memory between tasks, and fine-tuning a small open model
-- Fewer pointless tool calls, such as web searches during a code change
+## Roadmap
 
-If one of these interests you, [open an issue](https://github.com/Ukd1796/local-agent-lab/issues) and let's talk.
+| Version | Question | How it will be tested |
+|---|---|---|
+| **v0.5** (now) | Can a better harness help the same model pass more tasks? | Nine code changes in this repository |
+| **v0.6** | Does the harness still help on a project it wasn't tuned on? | About ten recent, real fixes from an outside Python project, with the harness frozen first |
+| **v0.7** | Does memory help from one task to the next? | Series of related tasks in one project, with and without memory |
+| **v1.0** | Which results hold up? | At least three outside projects, three open models including a small one, and five repeats per task |
+
+v1.0 doesn't depend on the harness winning. "It only helps on the tasks it was tuned on" would be a result worth
+publishing too. Anyone should be able to repeat the v1.0 results with one command.
+
+After that: fine-tuning a small open model on the mistakes that remain.
+
+**Know a good project to test on?** Small to medium-sized, written in Python, with fast tests:
+[suggest it](https://github.com/Ukd1796/local-agent-lab/issues/new?template=propose-task.yml).
 
 ## Contributing
 
