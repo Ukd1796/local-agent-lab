@@ -44,8 +44,8 @@ removes all of them.
 ## Profiles
 
 Built in: `minimal` (the default, no scaffolds), `full` (every scaffold except `read_by_name` and `reread_reminder`),
-`full_read` (`full` with those two instead of `reading_strategy`) and `full_read_tests` (`full_read` with the tests
-run after every edit).
+`full_read` (`full` with those two instead of `reading_strategy`), `full_read_tests` (`full_read` with the tests
+run after every edit) and `gpt_6_luna` (the same as `full_read_tests`, and picked automatically for `openai:gpt-6-luna`).
 
 ### Making your own
 

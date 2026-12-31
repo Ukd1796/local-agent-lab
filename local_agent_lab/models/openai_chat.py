@@ -1,4 +1,4 @@
-"""OpenAI models as the agent, for comparison with local ones: ``--models openai:gpt-4o``.
+"""OpenAI models as the agent, for comparison with local ones: ``--models openai:gpt-6-luna``.
 
 The turn loop speaks Ollama's message format, so this client translates in both directions.
 """
@@ -25,9 +25,20 @@ from .ollama import LocalOllama
 PREFIX = "openai:"
 API_URL = "https://api.openai.com/v1"
 AGENT_DIR = Path(__file__).resolve().parents[2]
-CONTEXT_TOKENS = 128_000  # gpt-4o's window. Recorded in reports; OpenAI has no setting for it.
+# Permanent for this run, although OpenAI sends them as a 429 like a rate limit.
+OUT_OF_CREDIT = {"insufficient_quota", "credit_balance_exhausted"}
 MAX_ATTEMPTS = 5
 MAX_WAIT_SECONDS = 60.0
+
+
+def _reasons(model_name: str) -> bool:
+    """GPT-6 models reason unless told not to, and Chat Completions only takes their tool calls without it."""
+    return model_name.removeprefix(PREFIX).startswith("gpt-6")
+
+
+def context_tokens(model_name: str) -> int:
+    """The model's window. Recorded in reports; OpenAI has no setting for it."""
+    return 1_050_000 if _reasons(model_name) else 128_000
 
 
 def openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -80,7 +91,7 @@ class OpenAIChat:
         self._transport = transport
         self.settings = settings
         self.model_digest: str | None = None
-        self.model_context_length: int | None = CONTEXT_TOKENS
+        self.model_context_length: int | None = context_tokens(settings.ollama_model)
         self.model_details: dict[str, Any] = {"provider": "openai", "served_models": [], "retries": 0}
 
     @property
@@ -112,7 +123,7 @@ class OpenAIChat:
                     except (ValueError, AttributeError):
                         code = "unknown error"
                     problem = f"HTTP {response.status_code} ({code})"
-                    if code == "insufficient_quota" or (response.status_code != 429 and response.status_code < 500):
+                    if code in OUT_OF_CREDIT or (response.status_code != 429 and response.status_code < 500):
                         break
                     try:
                         wait = min(float(response.headers.get("retry-after", wait)), MAX_WAIT_SECONDS)
@@ -142,9 +153,11 @@ class OpenAIChat:
         self, messages: list[Any], tools: list[ToolDefinition] | None = None, *,
         think: bool = True, format: str | dict[str, Any] | None = None,
     ) -> Any:
-        """One reply, shaped like Ollama's. ``think`` is ignored: this is for models without a thinking mode."""
+        """One reply, shaped like Ollama's. ``think`` is ignored: these models always run without reasoning."""
         body: dict[str, Any] = {"model": self._model, "messages": openai_messages(messages)}
         body.update({key: value for key, value in self.settings.sampling().items() if key != "top_k"})
+        if _reasons(self._model):
+            body["reasoning_effort"] = "none"
         if tools:
             body["tools"] = LocalOllama._format_tools(tools)
         if isinstance(format, dict):

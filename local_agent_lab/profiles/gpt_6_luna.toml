@@ -1,0 +1,4 @@
+name = "gpt_6_luna"
+description = "For gpt-6-luna: full_read_tests, the setup that passed the most edit tasks with it."
+extends = "full_read_tests"
+models = ["openai:gpt-6-luna"]
