@@ -1,0 +1,6 @@
+name = "full_read_tests"
+description = "full_read, with the tests run after every edit and their outcome shown in that edit's result."
+extends = "full_read"
+
+[scaffold_options.tests_pass_check]
+after_each_edit = true

@@ -7,6 +7,7 @@ because their workspace is a temporary copy; a normal session never does.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import subprocess
 import time
@@ -16,7 +17,7 @@ from typing import Any
 
 from ..evaluation.test_output import summarize_test_output
 from ..suites.folder import python_command, test_environment
-from .base import Scaffold, TurnContext
+from .base import Scaffold, ToolCall, TurnContext
 
 MAX_FAILURES_SHOWN = 3
 MAX_FAILURE_CHARS = 700
@@ -93,7 +94,8 @@ class TestsPassCheckScaffold(Scaffold):
     reason = "tests_failing"
     __test__ = False  # Not a unittest/pytest test class, despite the name.
 
-    def __init__(self, max_nudges: int = 2, timeout_seconds: int = 120) -> None:
+    def __init__(self, max_nudges: int = 2, timeout_seconds: int = 120, after_each_edit: bool = False) -> None:
+        self.after_each_edit = after_each_edit
         self.max_nudges = max_nudges
         self.timeout_seconds = timeout_seconds
         self.nudges_used = 0
@@ -101,7 +103,9 @@ class TestsPassCheckScaffold(Scaffold):
         self._latest: tuple[int, TestRun] | None = None
 
     def options(self) -> dict[str, Any]:
-        return {"max_nudges": self.max_nudges, "timeout_seconds": self.timeout_seconds}
+        # Listed only when on, so setups without it keep the fingerprint of their earlier runs.
+        extra = {"after_each_edit": True} if self.after_each_edit else {}
+        return {"max_nudges": self.max_nudges, "timeout_seconds": self.timeout_seconds, **extra}
 
     async def start_turn(self, ctx: TurnContext) -> None:
         self.nudges_used, self._before, self._latest = 0, None, None
@@ -123,6 +127,24 @@ class TestsPassCheckScaffold(Scaffold):
         new = [name for name in run.failed if name not in self._before.failed]
         # Without test names (a crash or a timeout), compare whole runs.
         return bool(new) or (not run.failed and (self._before.passed or bool(self._before.failed))), new
+
+    def after_tool(self, ctx: TurnContext, call: ToolCall) -> None:
+        """With ``after_each_edit``, put the tests' outcome in the result of the edit that caused it."""
+        if not self.after_each_edit or self._before is None or call.name not in {"edit_file", "write_file", "insert_code"}:
+            return
+        payload = call.payload()
+        if not call.succeeded or not isinstance(payload, dict):
+            return
+        run = self._run(ctx)
+        broken, new = self._new_failures(run)
+        if broken:
+            text = ctx.prompts.text(
+                "tests_pass_check.edit_failing" if new else "tests_pass_check.edit_not_finished",
+                details=failure_details(run.output, new), **({"count": len(new)} if new else {}),
+            )
+        else:
+            text = ctx.prompts.text("tests_pass_check.edit_passing")
+        call.result = json.dumps({**payload, "tests": text}, ensure_ascii=False)
 
     def completion_failure(self, ctx: TurnContext) -> dict[str, Any] | None:
         if not ctx.modified_paths:
