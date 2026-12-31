@@ -10,9 +10,10 @@ The harness is everything around the model: its tools, its prompts, and what it 
 local-agent-lab is a small coding agent for open models, with an experiment runner that changes one part of the
 harness at a time and measures the effect on real code changes.
 
-![Share of runs passed with no added help, the first harness and the new harness. GPT-6 Luna: 56%, 78% and 94%. Qwen4 35B: 28%, 44% and 78%.](docs/images/results-v0.5.png)
+![Share of runs passed with no added help, the first harness and the new harness. Qwen4 35B: 28%, 44% and 78%. Qwen3 32B: 0%, 28% and 22%. GPT-6 Luna: 56%, 78% and 94%.](docs/images/results-v0.5.png)
 
 **The same open model went from passing 5 of 18 runs to 14 of 18, with no change to the model itself.**
+An older model gained nothing from the newest harness. [Read the full results](docs/results/v0.5.md).
 
 [Results](#results-so-far) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Contribute](#contributing) · [Docs](#documentation)
 
@@ -24,29 +25,31 @@ harness at a time and measures the effect on real code changes.
 Each model made the same 9 code changes in this repository, twice per setup. A run passes only if hidden checks
 confirm the code is right, the model added a test, no old test was removed, and all tests pass.
 
-| Profile | What it adds | GPT-6 Luna passed | Qwen4 35B passed | Qwen4 35B code right |
+| Profile | What it adds | Qwen4 35B | Qwen3 32B | GPT-6 Luna |
 |---|---|---|---|---|
-| `minimal` | Nothing: a plain agent with tools | 5 of 9 | 5 of 18 | 9 of 18 |
-| `full` | The first harness: task state, edit guards, completion checks | 14 of 18 | 8 of 18 | 12 of 18 |
-| `full_read` | Reading code by name, and an outline for long files | 13 of 18 | not run | not run |
-| `full_read_tests` | `full_read`, plus test results after every edit | **17 of 18** | **14 of 18** | **15 of 18** |
+| `minimal` | Nothing: a plain agent with tools | 5 of 18 | 0 of 9 | 5 of 9 |
+| `full` | The first harness: task state, edit guards, completion checks | 8 of 18 | 5 of 18 | 14 of 18 |
+| `full_read_tests` | Reading code by name, outlines of long files, and test results after every edit | **14 of 18** | 4 of 18 | **17 of 18** |
 
 What we learned:
 
-- **Models often weren't told that their tests failed.** In all 9 failed Luna runs with `full` and `full_read`, the
-  code was right but a test Luna had written or changed was wrong. The tests only ran once it said it was finished,
-  and in 8 of the 9 it ran out of tool calls first. Showing the results after every edit let it fix them.
-- **Better tools for reading gave the open model more time to edit.** With `full`, 4 of 18 Qwen4 runs never made an
-  edit. With `full_read_tests`, 1 did.
-- **Luna's code was right in every run.** The harness helped it finish the job, not write better code.
+- **Each model gets stuck in its own way.** Qwen4 often never started editing, and the new harness mostly fixed that.
+  Luna's code was right in every run, but it often wasn't told that its own tests failed.
+- **Seeing a failure only helps a model that can act on it.** The older Qwen3 got the code right more often with the
+  new harness, 12 of 18 runs against 8, but couldn't repair its own tests.
+- **For Qwen4, better help cost almost no extra time.** Each run took about as long as before, so each pass took 2.5
+  times less time than with no help.
+
+The [full results](docs/results/v0.5.md) cover time, tool calls and how every run ended.
 
 Keep in mind:
 
-- 18 runs per setup is few, so part of these differences could be chance.
+- 18 runs per setup is few (9 for Qwen3 and Luna with `minimal`), so part of these differences could be chance.
 - The harness was improved by studying failures on these same 9 tasks. It still has to prove itself on others.
-- Qwen4 is `qwen4:35b-a3b` in Ollama on one NVIDIA A40 with a 32k context window. Both models ran with thinking off.
+- The Qwen models are `qwen4:35b-a3b` and `qwen3:32b` in Ollama on an NVIDIA A40, with a 32k context window. All models
+  ran with thinking off.
 
-To repeat the open-model runs (54 runs, on a GPU with about 24 GB of memory or more):
+To repeat the Qwen4 runs (54 runs, on a GPU with about 24 GB of memory or more):
 
 ```bash
 ollama pull qwen4:35b-a3b
@@ -173,6 +176,7 @@ You don't need a big GPU or deep knowledge of the code to help:
 
 ## Documentation
 
+- [docs/results/v0.5.md](docs/results/v0.5.md): the full v0.5 results, with charts for time and tool calls.
 - [docs/SUITES.md](docs/SUITES.md): task suites, writing tasks with hidden checks, and validation.
 - [docs/SCAFFOLDS.md](docs/SCAFFOLDS.md): the base harness, each scaffold, profiles, prompt text and
   overrides, and how to write a scaffold.
