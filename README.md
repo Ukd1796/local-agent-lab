@@ -42,6 +42,11 @@ What we learned:
 
 The [full results](docs/results/v0.5.md) cover time, tool calls and how every run ended.
 
+**What else we tried.** We started with read-only tasks, where Qwen3 8B, 14B and 32B explained code. They passed 38 of 48
+runs, and the harness made little difference. Our first grader model turned out to be unreliable, so we tested it
+against our own judgement and replaced it. Stricter edit tools, a second agent for writing tests and rewriting the
+request in more detail didn't clearly help. [Read what we learned from them](docs/results/v0.5.md#what-else-we-tried).
+
 Keep in mind:
 
 - 18 runs per setup is few (9 for Qwen3 and Luna with `minimal`), so part of these differences could be chance.
