@@ -1,0 +1,23 @@
+name: Report a bug
+description: The lab itself crashed or scored something wrongly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command and output
+      description: Remove any API keys first.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: macOS 26, Python 3.13, Ollama 0.40.22, qwen3:8b

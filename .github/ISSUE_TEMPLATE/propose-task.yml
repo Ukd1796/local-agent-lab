@@ -1,0 +1,26 @@
+name: Propose a task
+description: A code change that would test an agent well
+title: "Task: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: change
+    attributes:
+      label: What should the agent change?
+      description: One clear instruction, as you would give it to a person.
+    validations:
+      required: true
+  - type: input
+    id: repository
+    attributes:
+      label: Repository, commit and licence
+      description: Tasks from other open-source projects are especially useful.
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: How would we know that it worked?
+      description: The behaviour that a hidden check could test.
+    validations:
+      required: true

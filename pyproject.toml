@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-agent-lab"
-version = "0.1.0"
+version = "0.5.0"
 description = "Measure how much of a local model's coding-agent performance comes from the harness: a local Ollama agent, an evaluator and reproducible experiments."
 readme = "README.md"
 license = "Apache-2.0"
