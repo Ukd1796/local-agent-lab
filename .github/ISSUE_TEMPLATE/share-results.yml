@@ -1,0 +1,44 @@
+name: Share results
+description: You ran the tasks on your own model or hardware
+title: "Results: <model> on <hardware>"
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: The exact Ollama tag, including the quantisation if you chose one.
+      placeholder: qwen3:8b
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and Ollama version
+      placeholder: MacBook Pro M4, 24 GB, Ollama 0.40.22
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Results
+      description: Paste summary.md from the experiment's folder.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: >-
+        Attach comparison.json so the run can be compared with others. It contains folder paths from your
+        machine, so look through it first and remove anything private.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything surprising?

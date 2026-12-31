@@ -9,9 +9,9 @@ The project is an early prototype. Interfaces may change; open an issue before s
 ## Ways to contribute
 
 1. **Run the tasks on your own setup and share the results.** A different model, quantisation, machine or
-   Ollama version is useful on its own. Open an issue with your `comparison.json` and the `run_context` block
-   from one `trace.json`. Those record the code hash, settings, prompt fingerprints and model digest, so the
-   run can be compared and reproduced.
+   Ollama version is useful on its own. Open a "Share results" issue with your `summary.md`, `comparison.json`
+   and the `run_context` block from one `trace.json`. Remove private folder paths first. Those files record the
+   code hash, settings, prompt fingerprints and model digest, so the run can be compared and reproduced.
 2. **Add a task** with `agent-lab suite new lab-v1 <task-id>` (see [docs/SUITES.md](docs/SUITES.md)). A good task:
    - has one clear instruction;
    - lists `expect.files` (or none, for a read-only task, which lists `expect.evidence_files`);
