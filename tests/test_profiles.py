@@ -129,6 +129,13 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(profiles.select("llama3.1:8b", profiles=loaded).name, "minimal")
         self.assertEqual(profiles.select("qwen3:8b", "minimal", loaded).name, "minimal")
 
+    def test_the_luna_profile_is_full_read_tests_and_only_for_luna(self):
+        loaded = self.load()
+        luna, base = profiles.select("openai:gpt-6-luna", profiles=loaded), profiles.resolve("full_read_tests", loaded)
+        self.assertEqual(luna.name, "gpt_6_luna")
+        self.assertEqual((luna.scaffolds, luna.scaffold_options), (base.scaffolds, base.scaffold_options))
+        self.assertEqual(profiles.select("openai:gpt-6.1-terra", profiles=loaded).name, "minimal")
+
     def test_two_profiles_matching_one_model_is_an_error(self):
         self.write("a", 'models = ["qwen3:*"]\n')
         self.write("b", 'models = ["qwen3:8b"]\n')

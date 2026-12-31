@@ -36,15 +36,16 @@ Run `agent-lab scaffolds` for the current list with options.
 | `reread_reminder` | When a read or search shows nothing new and no file has changed, says so and asks for the next step |
 | `completion_check` | Sends the model back if it stops before changing the Task State `files_to_modify` (needs `task_state`) |
 | `test_added_check` | An edit to a test target must add a test the runner will collect (needs `completion_check`) |
-| `tests_pass_check` | After edits, runs the suite's tests and sends new failures back to the model, up to twice (needs `completion_check`). Experiments only: it never runs code in a normal session's workspace |
+| `tests_pass_check` | After edits, runs the suite's tests and sends new failures back to the model, up to twice (needs `completion_check`). With `after_each_edit = true`, every edit's result also says which tests now fail. Experiments only: it never runs code in a normal session's workspace |
 
 Each scaffold owns its prompt text, messages, tool-description sentences and trace fields. Turning one off
 removes all of them.
 
 ## Profiles
 
-Built in: `minimal` (the default, no scaffolds), `full` (every scaffold except `read_by_name` and `reread_reminder`)
-and `full_read` (`full` with those two instead of `reading_strategy`).
+Built in: `minimal` (the default, no scaffolds), `full` (every scaffold except `read_by_name` and `reread_reminder`),
+`full_read` (`full` with those two instead of `reading_strategy`), `full_read_tests` (`full_read` with the tests
+run after every edit) and `gpt_6_luna` (the same as `full_read_tests`, and picked automatically for `openai:gpt-6-luna`).
 
 ### Making your own
 

@@ -43,7 +43,7 @@ from local_agent_lab.config import NUM_CTX_PRESETS, SAMPLING, Settings, add_samp
 from local_agent_lab.experiments.parts import edit_parts, is_test_file, parts_met  # noqa: E402
 from local_agent_lab.experiments.summary import markdown, summarize  # noqa: E402
 from local_agent_lab.models import LocalOllama, OpenAIChat  # noqa: E402
-from local_agent_lab.models.openai_chat import CONTEXT_TOKENS, PREFIX as OPENAI_PREFIX  # noqa: E402
+from local_agent_lab.models.openai_chat import context_tokens, PREFIX as OPENAI_PREFIX  # noqa: E402
 from local_agent_lab.suites import DEFAULT_SUITE, Suite, SuiteError, SuiteTask, load_suite  # noqa: E402
 from local_agent_lab.suites.folder import python_command, test_environment  # noqa: E402
 from local_agent_lab.scaffolds.task_state import TASK_STATE_ERROR_MESSAGE  # noqa: E402
@@ -186,7 +186,7 @@ def _client(settings: Settings, explicit: dict[str, Any]) -> tuple[Settings, Loc
         unsupported.append("think")
     if unsupported:
         raise profiles.ProfileError(f"{settings.ollama_model} does not support: {', '.join(unsupported)}")
-    settings = replace(settings, ollama_think=False, num_ctx=CONTEXT_TOKENS, top_k=None)
+    settings = replace(settings, ollama_think=False, num_ctx=context_tokens(settings.ollama_model), top_k=None)
     return settings, OpenAIChat(settings)
 
 

@@ -42,7 +42,7 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(sleep.stop)
         self.requests = []
 
-    def client(self, *responses, **changes):
+    def client(self, *responses, model="gpt-4o", **changes):
         queue = list(responses)
 
         def handle(request):
@@ -52,7 +52,7 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
                 raise item
             return item
 
-        config = replace(settings(), ollama_model="openai:gpt-4o", ollama_think=False, **changes)
+        config = replace(settings(), ollama_model=f"openai:{model}", ollama_think=False, **changes)
         return OpenAIChat(config, api_key=KEY, transport=httpx.MockTransport(handle))
 
     async def test_a_turn_with_two_tool_calls_in_one_reply(self):
@@ -116,6 +116,12 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.requests[0]["seed"], self.requests[0]["temperature"]), (3, 0.5))
         self.assertFalse({"top_k", "num_ctx", "think", "tools"} & set(self.requests[0]))
 
+    async def test_reasoning_is_switched_off_only_for_models_that_have_it(self):
+        for model, expected in (("gpt-6-luna", "none"), ("gpt-6.1-terra", "none"), ("gpt-4o", None)):
+            with self.subTest(model):
+                await self.client(reply("ok"), model=model).chat([{"role": "user", "content": "x"}])
+                self.assertEqual(self.requests[-1].get("reasoning_effort"), expected)
+
     async def test_a_refusal_is_the_answer(self):
         result = await self.client(reply(refusal="I can't.")).chat([{"role": "user", "content": "x"}])
         self.assertEqual(result.message.content, "I can't.")
@@ -130,7 +136,7 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.model_details["retries"], 3)
 
     async def test_permanent_errors_are_not_retried_and_never_show_the_key(self):
-        for status, code in ((429, "insufficient_quota"), (401, "invalid_api_key"), (400, "bad_request")):
+        for status, code in ((429, "insufficient_quota"), (429, "credit_balance_exhausted"), (401, "invalid_api_key"), (400, "bad_request")):
             body = {"error": {"code": code, "message": f"Incorrect key {KEY}"}}
             with self.subTest(code), self.assertRaises(ModelError) as caught:
                 await self.client(httpx.Response(status, json=body)).chat([{"role": "user", "content": "x"}])
@@ -144,6 +150,7 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         applied, client = runner._client(config, explicit)
         self.assertIsInstance(client, OpenAIChat)
         self.assertEqual((applied.ollama_think, applied.num_ctx), (False, 128_000))
+        self.assertEqual(runner._client(replace(config, ollama_model="openai:gpt-6-luna"), explicit)[0].num_ctx, 1_050_000)
         self.assertIsInstance(runner._client(replace(config, ollama_model="qwen3:8b"), explicit)[1], LocalOllama)
         for name, value in (("num_ctx", 8192), ("top_k", 5), ("ollama_think", True)):
             with self.subTest(name), self.assertRaisesRegex(profiles.ProfileError, "does not support"):

@@ -67,7 +67,7 @@ class ReadingCase(unittest.IsolatedAsyncioTestCase):
     def text(self, path):
         return (self.root / path).read_text(encoding="utf-8")
 
-    async def start(self, profile):
+    async def start(self, profile, test_command=None):
         """A turn with the profile's scaffolds, without the task-state model call."""
         resolved = profiles.resolve(profile)
         config = replace(resolved.apply_settings(settings()), workspace_root=self.root, max_tool_result_chars=12_000)
@@ -75,7 +75,7 @@ class ReadingCase(unittest.IsolatedAsyncioTestCase):
         self.tools = ToolDispatcher(config, workspace_access=True)
         self.tools.set_scaffold_tools(set(self.scaffolds.names), self.scaffolds.library.tool_texts())
         self.ctx = TurnContext(config, "", RunTrace("test", record_edits=True), None, self.tools, [],
-                               prompts=self.scaffolds.library,
+                               prompts=self.scaffolds.library, test_command=test_command,
                                bound_result=Runtime(config, None, self.tools)._tool_result_for_model,
                                is_truncated=Runtime._is_truncated_tool_result)
         self.ctx.state["files_to_modify"] = ["code_file.py", "tests/test_code.py"]
@@ -91,6 +91,7 @@ class ReadingCase(unittest.IsolatedAsyncioTestCase):
         if call.succeeded and name in {"edit_file", "write_file", "insert_code"}:
             self.ctx.modified_paths.append(arguments["path"])
         self.scaffolds.after_tool(self.ctx, call)
+        self.ctx.trace.record_tool_result(name, call.result)
         self.reminders = [item["content"] for item in self.ctx.take_queued()]
         return json.loads(call.result)
 
@@ -142,6 +143,40 @@ class ReadByNameTests(ReadingCase):
         offered = {tool.name: tool for tool in self.tools.list_tools()}
         self.assertIn("find_function_or_method", offered)
         self.assertNotIn("name", offered["read_file"].parameters["properties"])
+
+
+class TestsAfterEachEditTests(ReadingCase):
+    COMMAND = "python -m unittest discover -s tests -v"
+
+    async def edit(self, old, new, path="code_file.py"):
+        return await self.call("edit_file", path=path, old_text=old, new_text=new)
+
+    async def test_the_result_of_an_edit_says_which_tests_fail(self):
+        await self.start("full_read_tests", self.COMMAND)
+        result = await self.edit("value * 2", "value * 3")
+        self.assertIn("1 now fail", result["tests"])
+        self.assertIn("AssertionError: 6 != 4", result["tests"])
+        event = [event for event in self.ctx.trace.events if event.kind.value == "tool_result"][-1]
+        self.assertIn("6 != 4", event.data["tests"])
+        self.assertIn("nothing that worked before fails", (await self.edit("value * 3", "value * 2"))["tests"])
+        self.assertNotIn("tests", await self.edit("not in the file", "x"))
+
+    async def test_a_new_test_that_fails_and_a_broken_test_file_are_reported(self):
+        await self.start("full_read_tests", self.COMMAND)
+        result = await self.call("insert_code", path="tests/test_code.py", after="DoubleTests",
+                                 code="def test_new(self):\n    self.assertEqual(double(3), 7)")
+        self.assertIn("test_new", result["tests"])
+        self.assertIn("6 != 7", result["tests"])
+        result = await self.edit("from code_file import double", "from code_file import missing", "tests/test_code.py")
+        self.assertIn("missing", result["tests"])
+
+    async def test_nothing_runs_without_a_command_or_in_the_other_profiles(self):
+        await self.start("full_read_tests")
+        self.assertNotIn("tests", await self.edit("value * 2", "value * 3"))
+        for profile in ("full", "full_read"):
+            await self.start(profile, self.COMMAND)
+            self.assertNotIn("tests", await self.edit("value * 3", "value * 4"))
+            await self.edit("value * 4", "value * 3")
 
 
 class RereadReminderTests(ReadingCase):
