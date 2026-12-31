@@ -167,6 +167,7 @@ class Agent:
                 ("task_state.state_message", "Task State"),
                 ("research_state.state_message", "Research State"),
                 ("workspace_inventory.inventory", "Tool results"),
+                ("prompt_expansion.message", "Task State"),
             )
         ]
         for index, message in enumerate(messages):

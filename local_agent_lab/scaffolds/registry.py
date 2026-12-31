@@ -11,6 +11,7 @@ from .base import Scaffold, ToolCall, TurnContext
 from .completion import CompletionCheckScaffold, TestAddedCheckScaffold
 from .edit_guards import CompileGuardScaffold, EditHintsScaffold, OverwriteGuardScaffold, RepeatedEditWarningScaffold
 from .insert_code import InsertCodeScaffold
+from .prompt_expansion import PromptExpansionScaffold
 from .reading_strategy import ReadingStrategyScaffold
 from .research_state import ResearchStateScaffold
 from .task_state import TaskStateScaffold
@@ -27,6 +28,7 @@ REGISTRY: dict[str, type[Scaffold]] = {
         ResearchStateScaffold,
         WorkspaceEvidenceScaffold,
         WorkspaceInventoryScaffold,
+        PromptExpansionScaffold,
         OverwriteGuardScaffold,
         CompileGuardScaffold,
         EditHintsScaffold,

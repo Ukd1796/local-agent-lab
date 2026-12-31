@@ -13,6 +13,7 @@ from uuid import uuid4
 class TraceEventKind(StrEnum):
     RUN_STARTED = "run_started"
     STATE_UPDATED = "state_updated"
+    PROMPT_EXPANDED = "prompt_expanded"
     MODEL_REQUEST = "model_request"
     MODEL_RESPONSE = "model_response"
     TOOL_CALL = "tool_call"
@@ -189,6 +190,10 @@ class RunTrace:
     def completion_check(self, *, status: str, missing_files: list[str], **data: Any) -> TraceEvent:
         """Record whether Task State change targets were applied (nudged / complete / unresolved)."""
         return self.emit(TraceEventKind.COMPLETION_CHECK, status=status, missing_files=missing_files, **data)
+
+    def prompt_expanded(self, *, status: str, files: list[str], **data: Any) -> TraceEvent:
+        """Record the detailed version of the request (added / empty / failed) and the files it was based on."""
+        return self.emit(TraceEventKind.PROMPT_EXPANDED, status=status, files=files, **data)
 
     def model_response(self, *, stage: str, **data: Any) -> TraceEvent:
         return self.emit(TraceEventKind.MODEL_RESPONSE, stage=stage, **data)

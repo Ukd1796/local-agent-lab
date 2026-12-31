@@ -26,6 +26,7 @@ Run `agent-lab scaffolds` for the current list with options.
 | `research_state` | A ledger of web-search candidate sources for the current objective |
 | `workspace_evidence` | Workspace questions must read source first; the answer gets the inspected line ranges appended |
 | `workspace_inventory` | A fresh file listing each turn |
+| `prompt_expansion` | Not in `full`; add it with `--scaffolds +prompt_expansion`. One extra model call turns a new request, together with the source files Task State names, into a detailed brief: what is asked, examples, what to keep, what is left open. The user's own message still decides (needs `task_state`) |
 | `overwrite_guard` | `write_file` won't replace an existing file unless `overwrite=true` |
 | `compile_guard` | Rejects edits that would leave a Python file uncompilable |
 | `edit_hints` | A failed `edit_file` error shows the matching lines or the closest block |
